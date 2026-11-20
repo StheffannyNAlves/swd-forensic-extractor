@@ -6,15 +6,15 @@
 ![Toolchain](https://img.shields.io/badge/Toolchain-arm--none--eabi--gcc_13.2-orange)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-> Ferramenta de aquisição bare-metal que extrai e valida o conteúdo da memória Flash de um RP2040 alvo via protocolo SWD, usando outro RP2040 como sonda.
+> Projeto em desenvolvimento de uma sonda baseada em RP2040 para comunicação SWD e futura aquisição verificável do conteúdo da memória Flash de outro RP2040.
 
 ---
 
 ## O que é este projeto
 
-O **Dolos** transforma um Raspberry Pi Pico (Sonda) em um extrator forense capaz de adquirir **2 MB de firmware em menos de 60 segundos**, com validação criptográfica SHA-256 e registro estruturado da sessão, sem depender de nenhuma ferramenta de debug convencional (CMSIS-DAP, OpenOCD, picotool).
+O **Dolos** busca transformar uma Raspberry Pi Pico (sonda) em uma ferramenta de aquisição forense de firmware. **A extração de até 2 MB em menos de 60 segundos, a verificação SHA-256 e o registro estruturado da sessão são metas do projeto, ainda não demonstradas neste estágio.** A implementação do protocolo SWD está em andamento, sem depender de uma ferramenta de depuração convencional para realizar a comunicação.
 
-O diferencial não está apenas em implementar SWD sem biblioteca pronta. Está em tratar a extração como uma **"operação forense"**: integridade verificável, política explícita de não-modificação do alvo e evidência auditável do processo.
+A proposta é estudar a implementação do SWD em baixo nível e, posteriormente, tratar a extração como uma **operação forense**: integridade verificável, política explícita de não modificação do alvo e evidências auditáveis do processo. Essas garantias dependem de implementação e validação futuras.
 
 ### Origem
 
@@ -46,15 +46,15 @@ Implementação da camada física SWD em assembly ARM via SIO e início da camad
 - [x] `turnaround_host_to_target` e `turnaround_target_to_host`
 - [x] `line_reset` — 50 ciclos HIGH via loop assembly
 - [x] `swd_enter_swd_mode` — sequência completa: line_reset → 0xE79E → line_reset → idle cycles
-- [X] Validação no analisador lógico
-- [] Leitura do IDCODE
+- [x] Validação das formas de onda no analisador lógico
+- [ ] Leitura válida e reproduzível do IDCODE
 - [ ] Navegação DAP
 
 ---
 
 ## Arquitetura
 
-O projeto adota uma arquitetura híbrida onde cada camada tem uma justificativa técnica explícita.
+A arquitetura abaixo representa a **organização proposta** para as etapas seguintes; ela não indica que todos os componentes já estejam implementados e validados.
 
 ```mermaid
 flowchart TD
@@ -73,7 +73,7 @@ flowchart TD
 
         subgraph CORE0["CORE 0 (Domínio de I/O e Logs)"]
             direction TB
-            BUF[/"Buffer Circular<br>de Logs em RAM"\]
+            BUF[/"Buffer circular de logs em RAM"/]
             USB{{"TinyUSB CDC<br>(Pico SDK)"}}
 
             BUF -.->|Consumo Assíncrono| USB
@@ -114,28 +114,28 @@ flowchart TD
 ### Decisões de design
 
 **Por que bit-banging em Assembly e não PIO ou C?**
-  O pino `SWDCLK` opera de forma simétrica com atrasos calculados ciclo a ciclo via `NOPs`. Implementar em C delegaria o timing ao compilador, gerando instabilidade. O PIO automatizaria o processo, mas a implementação em Assembly ARM puro garante o controle cirúrgico e o determinismo necessários para auditoria forense.
-**Por que isolamento multicore (Core 1 vs Core 0)?**
-  Rotinas de exibição ou stacks de comunicação (como TinyUSB) possuem latências imprevisíveis de milissegundos. No Core 1, o barramento roda com **zero interrupções** e acesso exclusivo aos pinos via bloco **SIO (Single-cycle IO)** conectado ao barramento IOPORT do Cortex-M0+, garantindo escritas atômicas e livres de jitter de crossbar.
-**Por que o pino RUN é controlado sob Reset?**
-  Ao segurar a linha `RUN` do alvo em LOW antes da inicialização, a sonda impede o processador alvo de executar código local malicioso ou de reconfigurar os registradores do subsistema QSPI, assumindo o controle do silício a partir de um estado virgem e previsível.
+  A implementação em Assembly permite controlar explicitamente a sequência de instruções e observar os tempos de sinalização. C também pode ser usado para gerar sinais e PIO é outra alternativa válida; a escolha atual prioriza o estudo dos registradores e o controle do protocolo. O determinismo efetivo depende das medições de temporização e da interferência do restante do sistema.
+**Por que separar as funções entre Core 1 e Core 0?**
+  A separação proposta busca reduzir a interferência de rotinas de comunicação USB sobre as rotinas sensíveis à temporização do SWD. Entretanto, a execução em núcleos distintos, por si só, não garante ausência de jitter: acesso a recursos compartilhados, interrupções e sincronização ainda precisam ser analisados e medidos.
+**Por que controlar o pino RUN do alvo?**
+  O controle de `RUN` permite solicitar a reinicialização do RP2040 alvo e organizar uma sequência conhecida de testes. Isso **não garante**, por si só, um estado seguro para aquisição forense nem impede todas as modificações de estado ou memória.
 
 ---
 
 ## Robustez e Tratamento de Erros (LUT)
 
-O gerenciamento de falhas do sistema é centralizado em uma **Look-Up Table (LUT) estática** armazenada em Flash. Toda transição de erro na FSM passa obrigatoriamente pela função unificada `error_policy(code)`.
+**Arquitetura prevista:** centralizar o tratamento de falhas em uma tabela estática de políticas (*lookup table*, LUT) e numa função `error_policy(code)`. A implementação e os testes dessas políticas ainda precisam ser confirmados antes que sejam descritos como garantias do firmware.
 
 As falhas são categorizadas por severidade, disparando reações determinísticas imediatas:
--`ACTION_RETRY`: Reexecução de operações (ex: colisões de `ACK_WAIT`).
--`ACTION_ABORT`: Encerramento seguro da sessão preservando os dados coletados até o momento.
--`ACTION_FATAL_HALT`: Paralisação imediata da sonda com liberação do pino `RUN` do alvo em HIGH (mecanismo de *Safety Net* contra travamentos).
+- `ACTION_RETRY`: Reexecução de operações (ex: colisões de `ACK_WAIT`).
+- `ACTION_ABORT`: Encerramento seguro da sessão preservando os dados coletados até o momento.
+- `ACTION_FATAL_HALT`: Paralisação imediata da sonda com liberação do pino `RUN` do alvo em HIGH (mecanismo de *Safety Net* contra travamentos).
 
 ---
 
 ## Política de integridade: Safe-Read
 
-A sonda opera sob um modelo de **Safe-Read forçado por software**. Após o handshake inicial e a configuração estrita do subsistema QSPI/XIP do alvo, o firmware bloqueia qualquer envio de payloads de escrita. Qualquer tentativa de desvio ou comando não autorizado aborta a sessão imediatamente (`ST_ABORT`), invalidando o token de sessão criptográfico gerado no boot.
+**Política planejada:** restringir operações que possam modificar o alvo, rejeitar comandos de escrita não autorizados e registrar a integridade da sessão. Essa política ainda não foi validada em uma aquisição completa. O acesso a Flash via SWD e o comportamento de QSPI/XIP exigem avaliação técnica específica; a expressão *Safe-Read* não representa, neste momento, uma garantia de aquisição sem efeitos colaterais.
 
 ---
 
@@ -181,7 +181,7 @@ cmake ..
 make -j$(nproc)
 ```
 
-Para flashar: segure BOOTSEL no Pico sonda, conecte o USB e copie `dolos.uf2` para o drive que aparecer.
+Para gravar o firmware: mantenha o botão BOOTSEL pressionado ao conectar a Pico sonda ao USB e copie o arquivo `dolos.uf2` **gerado pela compilação** para a unidade de armazenamento USB que aparecer.
 
 ---
 
