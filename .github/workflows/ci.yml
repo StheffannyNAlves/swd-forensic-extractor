@@ -14,6 +14,8 @@ on:
   pull_request:
     branches:
       - main
+permissions:
+  contents: read
 
 # FASE 1 — Ativo desde o início
 
@@ -29,6 +31,7 @@ jobs:
       - name: Checkout com submodules
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: Instalar toolchain ARM + CMake
@@ -74,6 +77,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Instalar clang-format
         run: sudo apt-get install -y clang-format
