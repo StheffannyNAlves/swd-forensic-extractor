@@ -14,7 +14,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h> // Added for debugging
+#include <stdio.h>
 
 int main() {
     gpio_set_function(2, GPIO_FUNC_SIO);
@@ -22,10 +22,12 @@ int main() {
     gpio_pull_up(3);
     multicore_launch_core1(core1_entry);
     while (1) {
-        fsm_run(); // core 0
+        // Core 0 exclusively owns FSM orchestration and TinyUSB CDC polling
+        fsm_run();
         transport_usb_task();
-        // if (current_state != ERROR){
-        //   watchdog_update();
+        // Watchdog remains disabled during bench bring-up to avoid resetting the probe
+        // if (current_state != ERROR) {
+        //     watchdog_update();
         // }
     }
 

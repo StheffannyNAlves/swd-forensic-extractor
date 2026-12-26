@@ -1,4 +1,4 @@
-// Core 0
+// Core 0 — FSM, target RUN control, LCD feedback, and USB transport
 #include "core0/core0_tasks.h"
 #include "app/app.h"
 #include "bsp/board.h"
@@ -16,8 +16,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
-// Initial States
+// Duration to keep IDCODE OK visible on the LCD before returning to IDLE
+#define IDCODE_DISPLAY_HOLD_MS 5000
+
+// Core 0 FSM states
 typedef enum {
     BOOT,
     PLATFORM_INIT,
@@ -30,7 +34,7 @@ typedef enum {
 } fsm_state;
 
 fsm_state current_state = BOOT;
-bool is_lcd_ready = false; // Lock to initialize the bus only once
+bool is_lcd_ready = false; // Ensures the I2C LCD is initialized only once
 
 void fsm_run() {
     char msg[64] = {0};
@@ -65,17 +69,16 @@ void fsm_run() {
 
         target_ctrl_init();
 
-        // Initialize the display only once
+        // Initialize the I2C LCD once at boot
         if (!is_lcd_ready) {
             lcd_bus_init();
             lcd_init();
             is_lcd_ready = true;
 
-            // Push the initial text to the screen
             lcd_set_state("SWD PROBE v1.0");
             lcd_set_error("SYS: BOOTING...");
         }
-        // Call initialization only ONCE to avoid pointer corruption
+        // Initialize probe platform peripherals (LED, RUN pin, stdio)
         if (!platform_init()) {
             lcd_set_state("CRITICAL ERROR");
             lcd_set_error("PLATFORM FAIL");
@@ -83,18 +86,17 @@ void fsm_run() {
             break;
         }
 
-        // Create a non-blocking 1.5 second timer using the Pico native timer
+        // Non-blocking 1.5 s boot splash timer so USB stays responsive
         static absolute_time_t timeout = {0};
         if (to_us_since_boot(timeout) == 0) {
-            timeout = make_timeout_time_ms(1500); // Define o alvo de tempo futuro
+            timeout = make_timeout_time_ms(1500);
         }
 
-        // While 1.5 seconds have not passed, the Pico stays alive processing background tasks
         if (get_absolute_time() < timeout) {
-            break; // Sai do switch e executa o resto do main (USB Task), mantendo o I2C limpo
+            break;
         }
 
-        // After the time expires, reset the static variable for the next boot and advance the state
+        // Clear timer, release target RUN pin, and enter IDLE
         timeout = nil_time;
         target_reset_high();
         current_state = IDLE;
@@ -110,26 +112,21 @@ void fsm_run() {
         break;
 
     case TARGET_HOLD_RESET:
-
         lcd_set_state("[ TARGET RST ]");
         lcd_set_error("ASSERTING LOW...");
 
         target_reset_low();
         sleep_ms(10);
 
-        // multicore_fifo_push_blocking(CMD_CORE1_ENTER_SWD); removido porque o ENTER_SWD já envia
-        // ele
-
-        target_reset_high(); // Libera o alvo
+        target_reset_high();
         busy_wait_us(1000);
 
         current_state = ENTER_SWD;
         break;
 
     case ENTER_SWD:
-        // printf("Estado: ENTER_SWD - Iniciando\n");
         lcd_set_state("[ LINK CONFIG ]");
-        lcd_set_error("TX: JTAG -> SWD");
+        lcd_set_error("TX: DORMANT->SWD");
 
         transport_send_event((const uint8_t *)"DBG:ENTER_SWD\r\n", 15);
 
@@ -159,15 +156,19 @@ void fsm_run() {
 
         transport_send_event((const uint8_t *)msg, strlen(msg));
         if (idcode != 0x0BC12477) {
-            transport_send_event((const uint8_t *)"DBG:IDCODE_FAIL\r\n", 21);
+            transport_send_event((const uint8_t *)"DBG:IDCODE_FAIL\r\n", 17);
             lcd_set_state("SWD FAULT");
             lcd_set_error(id_str);
             current_state = ERROR;
         } else {
-            transport_send_event((const uint8_t *)"DBG:IDCODE_OK\r\n", 17);
+            transport_send_event((const uint8_t *)"DBG:IDCODE_OK\r\n", 15);
             lcd_set_state("IDCODE OK");
             lcd_set_error(id_str);
-            sleep_ms(1500);
+            // Keep result visible on the LCD while polling USB
+            for (int i = 0; i < IDCODE_DISPLAY_HOLD_MS; i += 10) {
+                transport_usb_task();
+                sleep_ms(10);
+            }
             current_state = IDLE;
         }
         break;
@@ -175,30 +176,30 @@ void fsm_run() {
     case ERROR:
         printf("Estado: ERROR\n");
 
-        // Mostra o erro com o caractere customizado imediatamente
+        // Display custom alert icon immediately
         lcd_set_state("\001 ERROR \001");
         lcd_set_error("BUS UNRESPONSIVE");
 
-        // FASE ESTÁTICA DO CARACTERE: Segura a tela travada por 3 segundos inteiros
+        // Hold static alert for 3 s while keeping USB alive
         for (int i = 0; i < 3000; i += 10) {
-            transport_usb_task(); // Mantém o USB respondendo ao Python durante os 3 segundos
+            transport_usb_task();
             sleep_ms(10);
         }
 
-        // FASE PISCA-PISCA INFINITA: Começa a piscar o alerta de 500ms em 500ms
+        // Blink top line every 500 ms until probe reset
         bool tela_acesa = true;
         while (1) {
             tela_acesa = !tela_acesa;
 
             if (tela_acesa) {
-                lcd_set_state("\001SYSTEM HAULT\001");
+                lcd_set_state("\001SYSTEM HALT\001");
                 lcd_set_error("BUS UNRESPONSIVE");
             } else {
-                lcd_set_state(""); // Apaga a linha de cima para dar o efeito de pisca
+                lcd_set_state("");
             }
 
             for (int j = 0; j < 500; j += 10) {
-                transport_usb_task(); // O script nunca vai cair por timeout
+                transport_usb_task();
                 sleep_ms(10);
             }
         }

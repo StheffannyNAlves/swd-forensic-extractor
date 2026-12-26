@@ -1,5 +1,4 @@
-// Core 0
-// Responsible for providing visual feedback on the target's status.
+// Core 0 — Controls target RUN pin (GP14) and probe status LED (GP25).
 #include "target/target_ctrl.h"
 #include "hardware/gpio.h"
 #include "platform/board_config.h"
@@ -21,13 +20,13 @@ void target_ctrl_init(void) {
 }
 
 void target_reset_low(void) {
-    // Força o pino RUN para GND (Alvo em RESET)
+    // Pulls target RUN pin LOW (holds target in reset)
     GPIO_OUT_CLR = (1 << PIN_TARGET_RUN);
     GPIO_OUT_CLR = (1 << PIN_PROBE_LED);
 }
 
 void target_reset_high(void) {
-    // Força o pino RUN para 3.3V (Alvo BOOTA)
+    // Drives target RUN pin HIGH (releases target to boot)
     GPIO_OUT_SET = (1 << PIN_TARGET_RUN);
     GPIO_OUT_SET = (1 << PIN_PROBE_LED);
 }

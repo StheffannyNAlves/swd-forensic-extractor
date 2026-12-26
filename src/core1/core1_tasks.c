@@ -1,3 +1,4 @@
+// Core 1 — Exclusive SWD execution loop (IPC via SIO hardware FIFO)
 #include "app/app.h"
 #include "opcodes/ipc_opcodes.h"
 #include "pico/multicore.h"
