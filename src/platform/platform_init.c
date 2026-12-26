@@ -11,8 +11,6 @@ static void configure_run_pin(void) {
     gpio_put(PIN_TARGET_RUN, TARGET_IN_RESET);
 }
 
-
-
 static void configure_led(void) {
     gpio_init(PIN_PROBE_LED);
     gpio_set_dir(PIN_PROBE_LED, GPIO_OUT);

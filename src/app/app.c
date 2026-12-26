@@ -9,7 +9,7 @@
 #include <string.h>
 
 dolos_fault_t app_enter_swd(void) {
-    swd_phy_init(); 
+    swd_phy_init();
     swd_enter_swd_mode();
 
     return (dolos_fault_t){.code = ERR_NONE, .is_fatal = false};
