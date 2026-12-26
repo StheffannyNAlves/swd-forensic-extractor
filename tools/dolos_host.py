@@ -14,7 +14,6 @@ except Exception as e:
     print(f"Erro ao abrir a porta {port}: {e}")
     sys.exit(1)
 
-# Monta o pacote binário do Projeto Dolos
 magic = 0xAA
 cmd_start_session = 0x04
 arg = 0x0 
