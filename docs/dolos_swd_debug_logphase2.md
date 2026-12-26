@@ -1,6 +1,6 @@
 # Projeto Dolos — Log de Depuração SWD
 
-**Fase 2 — Validação do IDCODE** **Período:** 10/06/2025
+**Fase 2 — Validação do IDCODE** **Período:** 10/06/2025 – 26/12/2026
 
 ---
 
@@ -139,7 +139,7 @@ A necessidade exata desse atraso ainda será confirmada experimentalmente.
 **Sintoma:** `ACK=4` (`0b100`) determinístico e `IDCODE=0xFFFFFFFF`, embora o decoder SWD do PulseView exibisse `IDCODE → OK` no barramento.  
 **Causa:** No protocolo SWD (ADIv5 §B4.3), o alvo atualiza `SWDIO` na borda de subida de `SWCLK`. O `readbit()` original subia `SWCLK`, aguardava ~2,4 µs (`MOVS r4, #100`) e só então lia `SIO_GPIO_IN` capturando 1 borda atrasado. Na captura do PulseView (12 MHz, `~+34,4 ms`), o alvo enviava `1, 0, 0` (`ACK=1 / OK`) **antes** das bordas de subida e trocava para `0, 0, 1` (`ACK[1]=0`, `ACK[2]=0`, `DATA[0]=1` — LSB de `0x0BC12477`) **após** cada subida, fazendo a sonda ler `0b100` (`ACK=4`) e abortar a transação.  
 **Correção:** Bloco de leitura (`LDR`/`LSRS`/`ANDS`) movido em `readbit()` (`src/swd/swd_phy.S`) para o final da fase `LOW`, **antes** da borda de subida de `SWCLK` (alinhado ao comportamento de referência do CMSIS-DAP `SW_DP.c`), mantendo o meio-ciclo `HIGH` com `MOVS r4, #200`.  
-**Evidência:** Na primeira execução após a correção, leitura válida e repetível de `ACK=1`, `DBG:IDCODE=0x0BC12477` e `DBG:IDCODE_OK` via `tools/dolos_host.py`.
+**Evidência:** Na primeira execução após a correção, leitura válida e repetível de `ACK=1`, `DBG:IDCODE=0x0BC12477` e `DBG:IDCODE_OK` via `tools/dolos_host.py` (ver [Figura 3](#figura-3--antes-da-correção-bug-ack4-no-readbit) e [Figura 4](#figura-4--após-a-correção-leitura-de-idcode--ok--0x0bc12477)).
 
 ---
 
@@ -149,6 +149,21 @@ A necessidade exata desse atraso ainda será confirmada experimentalmente.
 **Causa:** Chamadas `transport_send_event()` (`OE=` e `ACK=`) dentro de `swd_read()` em `src/swd/swd_proto.c` (executado no Core 1) invocavam `tud_cdc_write()`/`tud_task()` concorrentemente com o Core 0.  
 **Correção:** Remoção das duas chamadas `transport_send_event()` de `swd_read()`, restringindo o acesso ao TinyUSB exclusivamente ao Core 0.  
 **Evidência:** Revalidação de `DBG:IDCODE=0x0BC12477` e `DBG:IDCODE_OK` em execuções consecutivas após a limpeza.
+
+---
+
+### 11. Integração e validação do Display LCD 16×2 I²C via conversor `HW-209` (26/12/2026)
+
+**Sintoma:** Após religar o display LCD 16×2 (`PCF8574T` @ `0x27`) através do conversor de nível lógico bidirecional `HW-209` (variante 8 canais BSS138, sem pino `OE`), o backlight acendia, porém a tela não exibia caracteres e, após ajuste inicial, permanecia em 16 quadradinhos sólidos na linha superior.  
+**Causas isoladas em bancada:**
+1. **Deslocamento de 1 pino no Lado B do `HW-209`:** `SDA`/`SCL` da sonda estavam em `A0`/`A1` no Lado A, enquanto o Lado B deixava `B0` vazio e conectava os fios do LCD em `B1`/`B2`, quebrando o pareamento `A0 ↔ B0` e `A1 ↔ B1`.
+2. **Ajuste de contraste e reinicialização I²C:** foi necessário ajustar o trimpot azul da mochila `PCF8574T` e reconectar o USB da sonda para executar `lcd_init()` no boot (pois `core0_tasks.c` inicializa o LCD uma única vez em `PLATFORM_INIT`).
+
+**Ligação verificada:**
+- Lado A (`3,3 V` — Sonda RP2040): `VCCA ← 3V3(OUT)` (Pino 36), `GND ← GND` (Pino 8), `A0 ↔ GP4` (`SDA`, Pino 6), `A1 ↔ GP5` (`SCL`, Pino 7).
+- Lado B (`5 V` — LCD `PCF8574T`, jumpers `A0/A1/A2` abertos = `0x27`): `VCCB ← VBUS` (`5 V`, Pino 40) + `VCC` LCD, `GND ← GND` LCD, `B0 ↔ SDA` LCD, `B1 ↔ SCL` LCD.
+
+**Evidência:** Display operacional exibindo a sequência da FSM (`[ IDLE STATE ] / AWAITING HOST...` → `IDCODE OK / ID: 0x0BC12477` ao executar `tools/dolos_host.py`, retornando para `[ IDLE STATE ]`).
 
 ---
 
@@ -192,50 +207,82 @@ send\_request(0, 0, 1, 1\) → turnaround\_host\_to\_target
 
 ### C. `swd_wake_dormant` — Saída do estado dormente
 
+> **Nota histórica (atualizada em 26/12/2026):** o rascunho de 10/06 abaixo listava "8 bits LOW" e "4 bits `0x1`". No código validado da Fase 2 (`src/swd/swd_proto.c`), a sequência real segue a especificação ARM ADIv5.2 (§B5.3): **8 bits `HIGH`**, **128 bits da *Selection Alert Sequence***, **4 bits `LOW`** e **8 bits do código de ativação SWD `0x1A` (LSB-first: `0,1,0,1,1,0,0,0`)**.
+
 **Motivação:** Após reset, o DAP do RP2040 pode inicializar em dormant state, um estado de isolamento total onde o dispositivo ignora completamente o barramento, incluindo line\_reset e JTAG-to-SWD. A persistência do ACK=7 após a implementação do TARGETSEL levantou a hipótese de que o DAP possa estar inicializando em dormant state.
 
 **Por que existe o dormant state:** Em sistemas multidrop, múltiplos dispositivos compartilham o barramento. O dormant state garante isolamento total até que o dispositivo receba explicitamente a sequência de ativação correta, impossível de ocorrer acidentalmente.
 
-**Sequência completa:**
+**Sequência efetiva implementada e validada no analisador lógico:**
 
-1. **8 bits LOW** — aborta transições pendentes  
+1. **8 bits `HIGH`** — aborta transições pendentes  
 2. **128 bits da Selection Alert Sequence** — magic word definida pelo ARM, escolhida por propriedades de autocorrelação que a tornam inconfundível mesmo em transmissão parcial  
-3. **4 bits LOW** — break de protocolo  
-4. **4 bits do activation code** — `0x1` LSB first (`1, 0, 0, 0`) para selecionar SWD
+3. **4 bits `LOW`** — break de protocolo  
+4. **8 bits do activation code SWD** — `0x1A` LSB-first (`0, 1, 0, 1, 1, 0, 0, 0`)
 
 **Selection Alert Sequence:**
 
-static const uint8\_t alert\_seq\[16\] \= {
-
+```c
+static const uint8_t alert_seq[16] = {
     0x92, 0xf3, 0x09, 0x62, 0x95, 0x2d, 0x85, 0x86,
-
     0xe9, 0xaf, 0xdd, 0xe3, 0xa2, 0x0e, 0xbc, 0x19
-
 };
+```
 
 ---
 
-## Sequência de inicialização SWD completa — estado atual
+## Sequência de inicialização SWD completa — validada na Fase 2
 
-swd\_wake\_dormant()       ← acorda o DAP do dormant state
+> **Nota histórica (atualizada em 26/12/2026):** a transição legada `0xE79E` (JTAG → SWD) está comentada em `src/swd/swd_proto.c` e **não** faz parte da sequência validada em bancada. O fluxo efetivamente capturado no PulseView @ 12 MHz é:
 
-line\_reset()             ← 50+ bits HIGH, reseta o estado do protocolo
-
-0xE79E (16 bits)         ← seleciona SWD sobre JTAG
-
-line\_reset()             ← confirma seleção
-
-2x idle                  ← ciclos de guarda
-
-swd\_write\_targetsel()    ← seleciona Core 0 do RP2040 no multidrop
-
-2x idle                  ← ciclos de guarda
-
-swd\_read\_idcode()        ← lê e valida 0x0BC12477
+```text
+line_reset()             ← 64 bits HIGH + 8 bits LOW
+swd_wake_dormant()       ← 8 HIGH → 128-bit Selection Alert → 4 LOW → 0x1A (8 bits LSB-first)
+line_reset()             ← 64 bits HIGH + 8 bits LOW
+swd_write_targetsel()    ← header 0x99 + 1 Trn + 3 ACK ignorados + 1 Trn + 0x01002927 + paridade
+2× idle                  ← 2 bits LOW antes da primeira leitura
+swd_read_idcode()        ← header 0xA5 → ACK=1 (OK) → 0x0BC12477 + paridade
+```
 
 ---
 
-## Estado atual (atualizado em 25/12/2026)
+## Evidências de Analisador Lógico (PulseView @ 12 MHz)
+
+Capturas feitas com Hantek 6022BL / PulseView (`CH0 = SWCLK`, `CH1 = SWDIO` lado do alvo após `330 Ω`, `CH2 = RUN` lado do alvo após `1 kΩ`).
+
+### Figura 1 — Visão geral da entrada SWD v2 (`swd_enter_swd_mode`)
+
+![Visão geral da sequência de entrada SWD v2](assets/phase2/01-enter-swd-overview.png)
+
+*Sequência completa `line_reset #1 → swd_wake_dormant → line_reset #2 → TARGETSEL` com `RUN` em `HIGH`. As decodificações espúrias no meio (`FAULT`, `WAIT`, `R APc`) ocorrem porque o decoder SWD do PulseView não reconhece os 128 bits da Selection Alert Sequence.*
+
+### Figura 2 — Zoom no `TARGETSEL` (`0x99` → `0x01002927`)
+
+![Zoom no comando TARGETSEL](assets/phase2/02-targetsel-zoom.png)
+
+*Cabeçalho `W RESERVED` (`0x99`), `NOREPLY` esperado pelo padrão SWD v2 (TARGETSEL não retorna ACK) e transmissão LSB-first do `TARGETID` do Core 0 (`0x01002927`) com bit de paridade.*
+
+### Figura 3 — Antes da correção: bug `ACK=4` no `readbit()`
+
+![Antes da correção: ACK=4 no readbit](assets/phase2/03-before-readbit-ack4-bug.png)
+
+*Captura pré-correção (`~+34,2 ms` a `+34,5 ms`): o PulseView decodifica `IDCODE → OK` (`1, 0, 0` antes de cada borda de subida de `SWCLK`), mas o `readbit()` antigo lia `SIO_GPIO_IN` após cada subida, obtendo `0, 0, 1` (`ACK=4`) e abortando antes da fase de dados.*
+
+### Figura 4 — Após a correção: leitura de `IDCODE → OK → 0x0bc12477`
+
+![Após a correção: IDCODE 0x0BC12477](assets/phase2/04-after-idcode-0x0bc12477.png)
+
+*Captura pós-correção de variável única em `src/swd/swd_phy.S`: resposta `ACK=OK` seguida dos 32 bits do `DPIDR` decodificados como `0x0bc12477`. Os dois pequenos intervalos (~125 µs antes do `OK` e ~50 µs após o `OK`) correspondem às chamadas temporárias `OE=`/`ACK=` no Core 1, removidas em seguida em `src/swd/swd_proto.c` (item 10).*
+
+### Figura 5 — Visão ampla da sessão (`+2 ms` a `+38 ms`)
+
+![Visão ampla da sessão SWD](assets/phase2/05-session-wide-overview.png)
+
+*Janela completa mostrando `swd_enter_swd_mode()` (~`+4,5 ms` a `+8 ms`) e a transação `READ DPIDR → 0x0bc12477` (~`+36 ms`), com `RUN` estável em `HIGH` durante toda a comunicação.*
+
+---
+
+## Estado atual (atualizado em 26/12/2026)
 
 ### Confirmado com evidência
 
@@ -244,6 +291,8 @@ swd\_read\_idcode()        ← lê e valida 0x0BC12477
 - Resposta `ACK=1 (0b001 / OK)` do RP2040 alvo confirmada no analisador lógico e no firmware
 - Leitura repetível de `DPIDR / IDCODE = 0x0BC12477` com verificação de paridade aprovada (`DBG:IDCODE_OK`)
 - Separação Core 0 (USB/FSM) / Core 1 (SWD sem TinyUSB) restabelecida em `swd_read()`
+- Display LCD 16×2 I²C (`PCF8574T` @ `0x27`) integrado via conversor `HW-209` (`3,3 V ↔ 5 V`) e validado em bancada exibindo `IDCODE OK` / `ID: 0x0BC12477`
+- Arquivo visual com 5 capturas curadas do PulseView salvo em `docs/assets/phase2/`
 
 ### Próximo passo (Fase 3)
 

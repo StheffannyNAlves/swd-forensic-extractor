@@ -35,7 +35,7 @@ Fundação da sonda validada: ambiente de build, firmware modular, USB CDC funci
 - [x] Controle do pino `RUN` do alvo via GPIO (`GP14` + `tools/teste_run_dolos.py`)
 - [x] USB CDC enumerado e validado com comandos PC ↔ Sonda
 
-### Fase 2 — Validação SWD / IDCODE (Concluída em 25/12/2026)
+### Fase 2 — Validação SWD / IDCODE (Concluída em 26/12/2026)
 
 Camada física SWD em Assembly ARM Thumb (Cortex-M0+ via SIO) e protocolo SWD v2 multidrop validados em bancada (RP2040 sonda → RP2040 Pico H alvo). Evidências completas em [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md).
 
@@ -48,12 +48,37 @@ Camada física SWD em Assembly ARM Thumb (Cortex-M0+ via SIO) e protocolo SWD v2
 - [x] Separação Core 0 (USB CDC / FSM) e Core 1 (SWD sem chamadas TinyUSB) via FIFO de hardware
 - [x] Validação bit a bit das formas de onda no analisador lógico (PulseView @ 12 MHz)
 - [x] Leitura válida e repetível de `ACK=1 (OK)` e `DPIDR / IDCODE = 0x0BC12477` via `tools/dolos_host.py`
+- [x] Display LCD 16×2 I²C (`PCF8574T` @ `0x27`) integrado via conversor de nível lógico `HW-209` (`3,3 V ↔ 5 V`) e validado em bancada
 
 ### Fase 3 — Próxima etapa (Planejada)
 
 - [ ] Limpeza de flags sticky (`DP ABORT`) e energização dos domínios de debug (`CTRL/STAT`)
 - [ ] Navegação DAP / acesso ao `MEM-AP` e halt controlado do RP2040 alvo (`DHCSR`)
 - [ ] Leitura verificável da Flash QSPI e pipeline de integridade no host
+
+---
+
+## Evidências da Fase 2 (Analisador Lógico)
+
+Capturas registradas com Hantek 6022BL / PulseView a **12 MHz** (`CH0 = SWCLK`, `CH1 = SWDIO` do lado do alvo após `330 Ω`, `CH2 = RUN` após `1 kΩ`).
+
+### 1. Leitura SWD validada: `IDCODE → OK → 0x0bc12477`
+
+![Leitura SWD IDCODE 0x0BC12477](docs/assets/phase2/04-after-idcode-0x0bc12477.png)
+
+*Decodificação completa após a correção de borda em `readbit()` (`src/swd/swd_phy.S`). Esta captura de variável única ainda exibe os dois intervalos curtos (~125 µs antes de `OK` e ~50 µs após `OK`) gerados pelos logs temporários `OE=`/`ACK=` no Core 1, removidos logo em seguida em `src/swd/swd_proto.c`.*
+
+### 2. Diagnóstico do bug `ACK=4` (antes da correção de amostragem)
+
+![Diagnóstico do bug ACK=4 antes da correção do readbit](docs/assets/phase2/03-before-readbit-ack4-bug.png)
+
+*Antes do ajuste em `readbit()`, o barramento já exibia `IDCODE → OK` (`1, 0, 0` antes de cada borda de subida de `SWCLK`), mas a leitura pós-borda perdia `ACK[0]` e amostrava `0, 0, 1` (`ACK=4`), abortando a transação antes dos 32 bits de dados.*
+
+### 3. Sequência completa de entrada SWD v2
+
+![Sequência completa de entrada SWD v2](docs/assets/phase2/01-enter-swd-overview.png)
+
+*Visão geral de `swd_enter_swd_mode()`: `line_reset` (64× `HIGH` + 8× `LOW`) → `swd_wake_dormant` (128 bits *Selection Alert* + `0x1A`) → `line_reset` → `TARGETSEL` (`0x01002927`), mantendo `RUN` firme em `HIGH`. As capturas adicionais (`TARGETSEL` com zoom e visão completa da sessão) e o registro forense detalhado estão em [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md).*
 
 ---
 
@@ -119,8 +144,9 @@ flowchart TD
 - 1× Resistor **330 Ω** (proteção/amortecimento série em `SWDIO`)
 - 1× Resistor **1 kΩ** (série em `RUN`)
 - Cabo JST-SH 3 vias (1,00 mm)
+- Display LCD 16×2 com mochila I²C **`PCF8574T`** (endereço `0x27`, jumpers `A0/A1/A2` abertos)
+- Conversor de nível lógico bidirecional **`HW-209`** (8 canais MOSFET BSS138, lados `VCCA/A0–A7` e `VCCB/B0–B7`)
 - Analisador lógico (ex.: Hantek 6022BL com PulseView / DSView)
-- *(Opcional)* Display LCD 16×2 I²C (`PCF8574T` @ `0x27` em `GP4`/`GP5`)
 
 ### Ligação Sonda → Alvo
 
@@ -132,6 +158,26 @@ Com a Pico H alvo vista de cima e a porta USB no topo, o conector JST-SH de 3 vi
 | **SWDIO** | `GP3` | Pino 5 | Resistor **330 Ω** série (JST-SH Pino 3) | `SWDIO` | Dados bidirecionais |
 | **RESET** | `GP14` | Pino 19 | Resistor **1 kΩ** série | `RUN` (Pino 30) | Controle de reset do alvo |
 | **GND** | `GND` | Pino 3 (ou 8/18/38) | Direto (JST-SH Pino 2) | `GND` | Referência comum (obrigatório) |
+
+### Display LCD 16×2 I²C via Conversor `HW-209` (`3,3 V ↔ 5 V`)
+
+O módulo `HW-209` utilizado (variante de 8 canais com MOSFETs BSS138, sem pino `OE`) protege os GPIOs de `3,3 V` da sonda contra os pull-ups de `5 V` do barramento I²C da mochila `PCF8574T`, mapeando cada canal diretamente (`A0 ↔ B0`, `A1 ↔ B1`).
+
+| Lado A (`3,3 V` — Sonda RP2040) | Par | Lado B (`5 V` — LCD `PCF8574T` @ `0x27`) |
+| :--- | :---: | :--- |
+| **`VCCA`** ← `3V3(OUT)` (Pino 36) | — | **`VCCB`** ← `VBUS` (`5 V`, Pino 40) + `VCC` do LCD |
+| **`GND`** ← `GND` (Pino 8) | — | **`GND`** ← `GND` comum + `GND` do LCD |
+| **`A0`** ↔ `GP4` (`SDA`, Pino 6) | ↔ | **`B0`** ↔ `SDA` do LCD |
+| **`A1`** ↔ `GP5` (`SCL`, Pino 7) | ↔ | **`B1`** ↔ `SCL` do LCD |
+
+**Estados exibidos no display (`src/core0/core0_tasks.c`, `i2c0` @ `100 kHz`):**
+
+1. Inicialização: `SWD PROBE v1.0` / `SYS: BOOTING...`
+2. Espera por comando: `[ IDLE STATE ]` / `AWAITING HOST...`
+3. Reset do alvo: `[ TARGET RST ]` / `ASSERTING LOW...`
+4. Entrada SWD v2: `[ LINK CONFIG ]` / `TX: JTAG -> SWD`
+5. Leitura de `DPIDR`: `DPIDR READ` / `REQ CORE ID...`
+6. Sucesso: `IDCODE OK` / `ID: 0x0BC12477` *(retorna automaticamente para `IDLE` após a exibição)*
 
 ---
 
