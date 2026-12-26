@@ -1,90 +1,56 @@
 # Projeto Dolos — SWD Forensic Extractor
 
-![Status](https://img.shields.io/badge/Status-Fase_2_Validada_(IDCODE)-brightgreen)
+![Progresso](https://img.shields.io/badge/Progresso-Fase_2_de_5_Validada-brightgreen)
 ![Platform](https://img.shields.io/badge/Platform-RP2040-c51a4a?logo=raspberry-pi)
 ![Language](https://img.shields.io/badge/Language-C_%2B_ARM_Assembly-00599C?logo=c)
 ![Toolchain](https://img.shields.io/badge/Toolchain-arm--none--eabi--gcc-orange)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-> Sonda bare-metal baseada em RP2040 para comunicação SWD v2 (multidrop) e futura aquisição forense verificável da memória Flash externa de outro RP2040.
+> Sonda forense bare-metal baseada em RP2040 para comunicação SWD v2 (multidrop) e futura aquisição verificável da memória Flash externa de outro RP2040.
 
 ---
 
-## O que é este projeto
+## Visão Geral
 
-O **Dolos** transforma uma Raspberry Pi Pico (sonda) em uma ferramenta de comunicação SWD de baixo nível voltada à aquisição forense de firmware. **A extração completa da Flash (até 2 MB em menos de 60 s), a verificação SHA-256 do dump e o relatório estruturado de sessão são metas das próximas fases, ainda não implementadas neste estágio.**
+O **Dolos** transforma uma Raspberry Pi Pico (sonda) em uma ferramenta própria de comunicação SWD de baixo nível e aquisição forense de firmware — sem depender de depuradores convencionais como OpenOCD, CMSIS-DAP ou `picotool`.
 
-A proposta é implementar o protocolo SWD sem depender de um depurador convencional e evoluir a aquisição sob princípios forenses: integridade verificável, política explícita de não modificação do alvo e evidências auditáveis do processo.
+O objetivo completo do projeto é realizar a extração read-only e auditável da memória Flash externa de um RP2040 alvo (**meta de até 2 MB em menos de 60 s**), aplicando política explícita de não modificação (*Safe-Read*), verificação criptográfica **SHA-256** no host e relatório estruturado de sessão.
+
+> **Estado atual:** as **Fases 0, 1 e 2** estão concluídas e validadas em hardware real (comunicação SWD v2 em Assembly ARM e leitura repetível do `DPIDR / IDCODE = 0x0BC12477`). As **Fases 3 a 5** (DAP/MEM-AP, aquisição QSPI/*Safe-Read*/LUT e pipeline forense no host) estão **planejadas** e ainda não implementadas.
 
 ### Origem
 
-Este projeto continua a baseline bare-metal onde o RP2040 foi controlado sem abstrações de SDK (boot manual, clock tree, GPIO via SIO e UART via MMIO direto):
+O projeto dá continuidade à baseline bare-metal onde o RP2040 foi controlado sem abstrações de SDK (boot manual, árvore de clocks/PLL, GPIO via SIO e UART via MMIO direto):
 
-→ **[Ver Fase 0: Uart-baremetal-rp2040](https://github.com/StheffannyNAlves/Uart-baremetal-rp2040)**
-
----
-
-## Status
-
-### Fase 1 — Concluída (`v0.1-fase1`)
-
-Fundação da sonda validada: ambiente de build, firmware modular, USB CDC funcional e controle do alvo.
-
-- [x] Ambiente CMake + Ninja + TinyUSB configurado com CI (`Build Firmware` + `Lint C`)
-- [x] Firmware modular com FSM no Core 0 (`BOOT → PLATFORM_INIT → IDLE`)
-- [x] Controle do pino `RUN` do alvo via GPIO (`GP14` + `tools/teste_run_dolos.py`)
-- [x] USB CDC enumerado e validado com comandos PC ↔ Sonda
-
-### Fase 2 — Validação SWD / IDCODE (Concluída em 26/12/2026)
-
-Camada física SWD em Assembly ARM Thumb (Cortex-M0+ via SIO) e protocolo SWD v2 multidrop validados em bancada (RP2040 sonda → RP2040 Pico H alvo). Evidências completas em [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md).
-
-- [x] `swd_phy_init` — inicialização de `SIO_GPIO_OE` e estado idle (`SWCLK LOW`, `SWDIO HIGH`)
-- [x] `writebit` — transmissão determinística de 1 bit via SIO (~104 kHz @ 125 MHz)
-- [x] `readbit` — leitura de 1 bit com chaveamento de direção (`OE_CLR`) e amostragem antes da borda de subida de `SWCLK` (alinhada ao ARM ADIv5 / CMSIS-DAP)
-- [x] `turnaround_host_to_target` e `turnaround_target_to_host`
-- [x] `line_reset` — 64 ciclos `HIGH` + 8 ciclos `LOW` em Assembly
-- [x] `swd_enter_swd_mode` — sequência SWD v2 multidrop completa: `line_reset → swd_wake_dormant (Selection Alert 128 bits + 0x1A) → line_reset → TARGETSEL (0x01002927) → idle`
-- [x] Separação Core 0 (USB CDC / FSM) e Core 1 (SWD sem chamadas TinyUSB) via FIFO de hardware
-- [x] Validação bit a bit das formas de onda no analisador lógico (PulseView @ 12 MHz)
-- [x] Leitura válida e repetível de `ACK=1 (OK)` e `DPIDR / IDCODE = 0x0BC12477` via `tools/dolos_host.py`
-- [x] Display LCD 16×2 I²C (`PCF8574T` @ `0x27`) integrado via conversor de nível lógico `HW-209` (`3,3 V ↔ 5 V`) e validado em bancada
-
-### Fase 3 — Próxima etapa (Planejada)
-
-- [ ] Limpeza de flags sticky (`DP ABORT`) e energização dos domínios de debug (`CTRL/STAT`)
-- [ ] Navegação DAP / acesso ao `MEM-AP` e halt controlado do RP2040 alvo (`DHCSR`)
-- [ ] Leitura verificável da Flash QSPI e pipeline de integridade no host
+→ **[Fase 0: Uart-baremetal-rp2040](https://github.com/StheffannyNAlves/Uart-baremetal-rp2040)**
 
 ---
 
-## Evidências da Fase 2 (Analisador Lógico)
+## Roadmap e Status do Projeto
 
-Capturas registradas com Hantek 6022BL / PulseView a **12 MHz** (`CH0 = SWCLK`, `CH1 = SWDIO` do lado do alvo após `330 Ω`, `CH2 = RUN` após `1 kΩ`).
+| Fase | Escopo | Status | Marco / Documentação |
+| :--- | :--- | :--- | :--- |
+| **Fase 0** | Baseline bare-metal no RP2040 (boot, clocks/PLL, GPIO via SIO, UART via MMIO) | ✅ Concluída | [`Uart-baremetal-rp2040`](https://github.com/StheffannyNAlves/Uart-baremetal-rp2040) |
+| **Fase 1** | Fundação da sonda: build CMake + Ninja, TinyUSB CDC, FSM no Core 0, controle de `RUN` (`GP14`) e CI | ✅ Concluída | Tag `v0.1-fase1` |
+| **Fase 2** | Camada física SWD em Assembly ARM (SIO), SWD v2 multidrop (`Dormant Wake` + `TARGETSEL`), isolamento Core 0/Core 1, leitura repetível de `DPIDR/IDCODE` (`0x0BC12477`) e LCD 16×2 I²C via `HW-209` | ✅ Concluída (26/12/2026) | Tag `v0.2-fase2` · [Log Fase 2](docs/dolos_swd_debug_logphase2.md) |
+| **Fase 3** | Navegação DAP: limpeza de erros sticky (`DP ABORT`), energização dos domínios de debug (`CTRL/STAT`), acesso ao `MEM-AP` e halt controlado (`DHCSR`) | ⏳ Planejada | Próxima etapa |
+| **Fase 4** | Leitura forense da Flash QSPI/XIP, política *Safe-Read*, tratamento de erros por LUT (`error_policy`) e Watchdog | ⏳ Planejada | Em especificação |
+| **Fase 5** | Pipeline no host (`recv_dump.py`, `verify_dump.py`): streaming binário, validação SHA-256 e relatório auditável de sessão | ⏳ Planejada | Placeholders criados |
 
-### 1. Leitura SWD validada: `IDCODE → OK → 0x0bc12477`
+### O que já está validado em bancada
 
-![Leitura SWD IDCODE 0x0BC12477](docs/assets/phase2/04-after-idcode-0x0bc12477.png)
-
-*Decodificação completa após a correção de borda em `readbit()` (`src/swd/swd_phy.S`). Esta captura de variável única ainda exibe os dois intervalos curtos (~125 µs antes de `OK` e ~50 µs após `OK`) gerados pelos logs temporários `OE=`/`ACK=` no Core 1, removidos logo em seguida em `src/swd/swd_proto.c`.*
-
-### 2. Diagnóstico do bug `ACK=4` (antes da correção de amostragem)
-
-![Diagnóstico do bug ACK=4 antes da correção do readbit](docs/assets/phase2/03-before-readbit-ack4-bug.png)
-
-*Antes do ajuste em `readbit()`, o barramento já exibia `IDCODE → OK` (`1, 0, 0` antes de cada borda de subida de `SWCLK`), mas a leitura pós-borda perdia `ACK[0]` e amostrava `0, 0, 1` (`ACK=4`), abortando a transação antes dos 32 bits de dados.*
-
-### 3. Sequência completa de entrada SWD v2
-
-![Sequência completa de entrada SWD v2](docs/assets/phase2/01-enter-swd-overview.png)
-
-*Visão geral de `swd_enter_swd_mode()`: `line_reset` (64× `HIGH` + 8× `LOW`) → `swd_wake_dormant` (128 bits *Selection Alert* + `0x1A`) → `line_reset` → `TARGETSEL` (`0x01002927`), mantendo `RUN` firme em `HIGH`. As capturas adicionais (`TARGETSEL` com zoom e visão completa da sessão) e o registro forense detalhado estão em [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md).*
+- Build reproduzível com `arm-none-eabi-gcc` e CI verde (`Build Firmware` + `Lint C` via `clang-format`)
+- Comunicação USB CDC (TinyUSB) e controle isolado do pino `RUN` do alvo (`GP14` + `tools/teste_run_dolos.py`)
+- Camada física SWD em Assembly ARM Cortex-M0+ (`swd_phy_init`, `writebit`, `readbit` pré-borda, `turnaround_*`, `line_reset`) operando via SIO (~104 kHz @ 125 MHz)
+- Sequência SWD v2 multidrop validada bit a bit no PulseView @ 12 MHz (`line_reset → Dormant Wake → line_reset → TARGETSEL 0x01002927`)
+- Leitura repetível de `ACK=1 (OK)` e `DPIDR / IDCODE = 0x0BC12477` via `tools/dolos_host.py`, com Core 1 isolado do TinyUSB (clock contínuo, sem pausas)
+- Display LCD 16×2 I²C (`PCF8574T` @ `0x27`) integrado via conversor `HW-209` (`3,3 V ↔ 5 V`) exibindo os estados da FSM em tempo real
 
 ---
 
-## Arquitetura
+## Arquitetura do Sistema
 
-A separação dual-core entre **Core 1** (SWD PHY + protocolo) e **Core 0** (FSM + TinyUSB CDC + controle de `RUN`) já está implementada na Fase 2 via FIFO inter-core; componentes de streaming de dump, buffer circular e relatório PDF no host pertencem às fases seguintes.
+A arquitetura separa **Core 1** (tempo crítico / barramento SWD sem chamadas USB) e **Core 0** (FSM, I/O, USB CDC e display), comunicando-se pela **FIFO de hardware inter-core** (`include/opcodes/ipc_opcodes.h`). No diagrama abaixo, os blocos marcados com ✅ estão implementados/validados em bancada; os blocos com ⏳ fazem parte das Fases 3–5.
 
 ```mermaid
 flowchart TD
@@ -93,50 +59,97 @@ flowchart TD
 
         subgraph CORE1["Core 1 — Domínio SWD"]
             direction TB
-            PHY{{"SWD PHY<br>(Assembly ARM / SIO)"}}
-            PROT["Protocolo SWD v2 / DAP<br>(C Bare-metal)"]
+            PHY["SWD PHY (Assembly ARM / SIO) — ✅"]
+            PROT["Protocolo SWD v2 (C Bare-metal) — ✅"]
+            DAP["DAP / MEM-AP / QSPI (Fases 3–4) — ⏳"]
 
-            PHY ==>|SIO 1 ciclo| PROT
+            PHY ==>|"SIO 1 ciclo"| PROT
+            PROT -.-> DAP
         end
 
         subgraph CORE0["Core 0 — Controle e I/O"]
             direction TB
-            FSM["FSM + Controle RUN / LCD"]
-            USB{{"TinyUSB CDC<br>(Pico SDK)"}}
+            FSM["FSM + Controle RUN (GP14) + LCD I2C — ✅"]
+            USB["TinyUSB CDC (Pico SDK) — ✅"]
+            POL["LUT de Erros / Safe-Read (Fase 4) — ⏳"]
 
             FSM <--> USB
+            POL -.-> FSM
         end
 
-        FIFO[("FIFO Inter-core<br>(SIO Hardware)")]
+        FIFO["FIFO Inter-core (SIO Hardware) — ✅"]
 
-        PROT <===|Opcodes / Respostas| FIFO
-        FIFO <===|IPC Síncrono| FSM
+        PROT <===|"Opcodes / Respostas"| FIFO
+        FIFO <===|"IPC Síncrono"| FSM
     end
 
-    ALVO["Alvo (RP2040 Pico H)<br>DAP / Flash QSPI"]
-    HOST["Host (PC - Python)<br>tools/dolos_host.py"]
+    ALVO["Alvo RP2040 (Pico H) — SWD / DAP / Flash QSPI"]
+    HOST["Host PC (Python): dolos_host.py & teste_run_dolos.py (✅) | recv_dump.py / verify_dump.py / Relatório (⏳)"]
 
-    PROT ===|SWCLK / SWDIO| ALVO
-    FSM ---|GP14 -> RUN| ALVO
-    USB <==>|USB CDC| HOST
+    PROT ===|"SWCLK / SWDIO"| ALVO
+    FSM ---|"GP14 -> RUN"| ALVO
+    USB <==>|"USB CDC"| HOST
 ```
 
-### Decisões de design
+### Decisões de Design
 
-- **Bit-banging em Assembly ARM (via SIO `0xD0000000`):** dá controle explícito sobre cada transição de `SWCLK`, `SWDIO` e `OE` para estudo do protocolo e medição direta no analisador lógico.
-- **Core 1 dedicado ao SWD e Core 0 exclusivo para TinyUSB:** evita concorrência na pilha TinyUSB (single-core em bare-metal) e elimina pausas de USB no meio das transações SWD.
-- **Controle dedicado do pino `RUN` (`GP14`):** permite isolar e validar o reset físico do alvo antes de iniciar a sequência SWD.
-
----
-
-## Robustez, Erros (LUT) e Safe-Read (Planejados)
-
-- **Política de erros via LUT (`error_policy(code)`):** planejada para classificar falhas em `ACTION_RETRY`, `ACTION_ABORT` e `ACTION_FATAL_HALT` (com liberação de `RUN` em `HIGH`). Ainda não implementada.
-- **Política *Safe-Read*:** diretriz planejada para restringir escritas no alvo e preservar evidências durante a futura aquisição da Flash QSPI/XIP. Ainda não validada em extração completa.
+- **Bit-banging em Assembly ARM via SIO (`0xD0000000`) *(Implementado)*:** garante controle explícito e determinístico sobre cada transição de `SWCLK`, `SWDIO` e `OE` (~104 kHz @ 125 MHz), com amostragem no fim da fase `LOW` antes da borda de subida (alinhada ao ARM ADIv5 / CMSIS-DAP).
+- **Isolamento Dual-Core (Core 1 vs. Core 0) *(Implementado)*:** restringe o TinyUSB (single-core em bare-metal) exclusivamente ao Core 0, eliminando concorrência e pausas de USB no meio das transações SWD no Core 1.
+- **Controle dedicado do pino `RUN` (`GP14`) *(Implementado)*:** assegura reset determinístico antes da entrada SWD v2 e serve como *safety net* para liberação segura do alvo.
+- **Política de erros via LUT (`error_policy`) *(Planejada — Fase 4)*:** tabela estática para classificar falhas em `ACTION_RETRY`, `ACTION_ABORT` e `ACTION_FATAL_HALT` (com liberação de `RUN` em `HIGH`).
+- **Política de integridade *Safe-Read* *(Planejada — Fase 4)*:** bloqueio de escritas após a configuração mínima de leitura QSPI/XIP para preservar o estado original da memória do alvo durante a aquisição.
 
 ---
 
-## Hardware
+## Estrutura do Repositório
+
+```text
+swd-forensic-extractor/
+├── .github/workflows/ci.yml        # CI: build do firmware (arm-none-eabi-gcc) e lint clang-format
+├── CMakeLists.txt                  # Build CMake + Pico SDK + TinyUSB
+├── docs/
+│   ├── dolos_swd_debug_logphase2.md # Diário completo de depuração e validação da Fase 2
+│   └── assets/phase2/              # Capturas curadas do analisador lógico (PulseView @ 12 MHz)
+├── include/
+│   ├── app/
+│   │   ├── app.h                   # Interface de aplicação
+│   │   └── probe_state.h           # [Placeholder — Fases 3–4] Estados estendidos da sonda
+│   ├── core0/core0_tasks.h         # FSM e loop principal do Core 0
+│   ├── core1/core1_tasks.h         # Loop SWD dedicado do Core 1
+│   ├── display/lcd.h               # Driver do LCD 16×2 I²C (PCF8574T)
+│   ├── opcodes/ipc_opcodes.h       # Opcodes da FIFO inter-core (Core 0 ↔ Core 1)
+│   ├── platform/                   # Definições de pinos (board_config.h) e init
+│   ├── swd/                        # Interfaces swd_phy.h e swd_proto.h
+│   ├── target/target_ctrl.h        # Controle físico do pino RUN
+│   └── transport/
+│       ├── tusb_config.h           # Configuração TinyUSB CDC
+│       ├── usb_transport.h         # Transporte USB CDC ativo
+│       └── usb_protocol.h          # [Placeholder — Fases 4–5] Protocolo binário de dump
+├── src/
+│   ├── main.c                      # Entrada, boot dual-core e loop principal
+│   ├── app/app.c                   # Orquestração SWD
+│   ├── core0/core0_tasks.c         # FSM, comandos USB, reset do alvo e estados do LCD
+│   ├── core1/core1_tasks.c         # Execução isolada dos comandos SWD via FIFO
+│   ├── display/lcd.c               # Driver HD44780 sobre I²C (PCF8574T @ 0x27)
+│   ├── platform/platform_init.c    # Inicialização de GPIOs, clocks e periféricos
+│   ├── swd/
+│   │   ├── swd_phy.S               # Camada física SWD em Assembly Cortex-M0+ (SIO)
+│   │   └── swd_proto.c             # SWD v2 multidrop (Dormant Wake, TARGETSEL, leitura DPIDR)
+│   ├── target/target_ctrl.c        # Controle de nível lógico do pino RUN (GP14)
+│   └── transport/
+│       ├── usb_descriptors.c       # Descritores USB CDC
+│       ├── usb_transport.c         # Envio/recepção via TinyUSB (exclusivo Core 0)
+│       └── usb_protocol.c          # [Placeholder — Fases 4–5] Framing de dump
+└── tools/
+    ├── teste_run_dolos.py          # Teste isolado do pino RUN (HOLD ~0 V / RELEASE ~3,3 V)
+    ├── dolos_host.py               # Cliente host atual: entrada SWD v2 e leitura do IDCODE
+    ├── recv_dump.py                # [Placeholder — Fase 5] Recepção do stream binário da Flash
+    └── verify_dump.py              # [Placeholder — Fase 5] Verificação SHA-256 e integridade
+```
+
+---
+
+## Hardware e Ligações
 
 ### Componentes
 
@@ -181,7 +194,7 @@ O módulo `HW-209` utilizado (variante de 8 canais com MOSFETs BSS138, sem pino 
 
 ---
 
-## Como compilar e testar
+## Como Compilar e Testar
 
 ### Requisitos
 
@@ -213,6 +226,18 @@ python3 tools/teste_run_dolos.py
 # 2. Executar entrada SWD v2 + leitura do DPIDR / IDCODE (esperado: 0x0BC12477)
 python3 tools/dolos_host.py
 ```
+
+---
+
+## Evidências de Bancada e Documentação Técnica
+
+Captura final validada na Fase 2 com Hantek 6022BL / PulseView a **12 MHz** (`CH0 = SWCLK`, `CH1 = SWDIO` lado do alvo após `330 Ω`, `CH2 = RUN` após `1 kΩ`):
+
+![Leitura SWD limpa sem pausas de TinyUSB](docs/assets/phase2/06-idcode-clean-no-usb-stalls.png)
+
+*Transação `IDCODE → OK → 0x0bc12477` com `SWCLK` contínuo (sem pausas de USB após isolar o Core 1 do TinyUSB) e `RUN` estável em `HIGH`.*
+
+→ **Registro completo de depuração:** [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md) — diário cronológico dos **11 problemas isolados** (pinagem, `RUN`, `STR` em `swd_phy_init`, turnarounds, reset na FSM, cabo JST-SH, bug de amostragem `ACK=4`, remoção do TinyUSB no Core 1 e integração do LCD via `HW-209`), extensão SWD v2 (`swd_write`, `TARGETSEL` e `Dormant Wake`) e todas as **6 capturas comparativas** do PulseView.
 
 ---
 

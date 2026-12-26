@@ -152,7 +152,7 @@ A expectativa é que o DAP esteja disponível imediatamente após a liberação 
 **Sintoma:** Pausas de ~125 µs (antes do `ACK`) e ~50 µs (após o `ACK`) observadas na captura do PulseView dentro da transação `READ DPIDR`, além de violação da regra single-core da pilha TinyUSB.  
 **Causa:** Chamadas `transport_send_event()` (`OE=` e `ACK=`) dentro de `swd_read()` em `src/swd/swd_proto.c` (executado no Core 1) invocavam `tud_cdc_write()`/`tud_task()` concorrentemente com o Core 0.  
 **Correção:** Remoção das duas chamadas `transport_send_event()` de `swd_read()`, restringindo o acesso ao TinyUSB exclusivamente ao Core 0.  
-**Evidência:** Revalidação de `DBG:IDCODE=0x0BC12477` e `DBG:IDCODE_OK` em execuções consecutivas após a limpeza.
+**Evidência:** Revalidação de `DBG:IDCODE=0x0BC12477` e `DBG:IDCODE_OK` em execuções consecutivas após a limpeza, confirmada no analisador lógico sem pausas no `SWCLK` (ver [Figura 6](#figura-6--pós-remoção-do-tinyusb-no-core-1-clock-contínuo-e-0x0bc12477-final-da-fase-2)).
 
 ---
 
@@ -284,6 +284,12 @@ Capturas feitas com Hantek 6022BL / PulseView (`CH0 = SWCLK`, `CH1 = SWDIO` lado
 
 *Janela completa mostrando `swd_enter_swd_mode()` (~`+4,5 ms` a `+8 ms`) e a transação `READ DPIDR → 0x0bc12477` (~`+36 ms`), com `RUN` estável em `HIGH` durante toda a comunicação.*
 
+### Figura 6 — Pós-remoção do TinyUSB no Core 1: clock contínuo e `0x0bc12477` (final da Fase 2)
+
+![Leitura SWD limpa sem pausas de TinyUSB](assets/phase2/06-idcode-clean-no-usb-stalls.png)
+
+*Captura final a 12 MHz após remover `transport_send_event()` de `swd_read()` no Core 1 (item 10): transação `IDCODE → OK → 0x0bc12477` com `SWCLK` totalmente contínuo (sem as pausas de ~125 µs e ~50 µs vistas na Figura 4) e `RUN` estável em `HIGH`.*
+
 ---
 
 ## Estado atual (atualizado em 26/12/2026)
@@ -296,7 +302,7 @@ Capturas feitas com Hantek 6022BL / PulseView (`CH0 = SWCLK`, `CH1 = SWDIO` lado
 - Leitura repetível de `DPIDR / IDCODE = 0x0BC12477` com verificação de paridade aprovada (`DBG:IDCODE_OK`)
 - Separação Core 0 (USB/FSM) / Core 1 (SWD sem TinyUSB) restabelecida em `swd_read()`
 - Display LCD 16×2 I²C (`PCF8574T` @ `0x27`) integrado via conversor `HW-209` (`3,3 V ↔ 5 V`) e validado em bancada exibindo `IDCODE OK` / `ID: 0x0BC12477`
-- Arquivo visual com 5 capturas curadas do PulseView salvo em `docs/assets/phase2/`
+- Arquivo visual com 6 capturas curadas do PulseView salvo em `docs/assets/phase2/`
 
 ### Próximo passo (Fase 3)
 
