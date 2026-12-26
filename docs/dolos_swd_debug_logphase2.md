@@ -125,6 +125,33 @@ A necessidade exata desse atraso ainda será confirmada experimentalmente.
 
 ---
 
+### 8. Mau contato físico no cabo JST-SH (25/12/2026)
+
+**Sintoma:** `ACK=7` (`0b111`) e `IDCODE=0xFFFFFFFF` constantes mesmo após isolar chamadas USB no Core 1 e confirmar `RUN` em `HIGH` (alvo rodando `blink.uf2`).  
+**Causa:** Cabo JST-SH de 3 vias com mau contato físico impedia o sinal de chegar/retornar corretamente entre sonda e conector de debug da Pico H alvo.  
+**Correção:** Substituição do cabo JST-SH.  
+**Evidência:** Imediatamente após a troca, a resposta deixou de ser `ACK=7` (linha solta em pull-up) e passou a ser `ACK=4` determinístico (4/4 execuções consecutivas), comprovando resposta ativa do alvo.
+
+---
+
+### 9. Amostragem pós-borda no `readbit()` em `src/swd/swd_phy.S` (25/12/2026)
+
+**Sintoma:** `ACK=4` (`0b100`) determinístico e `IDCODE=0xFFFFFFFF`, embora o decoder SWD do PulseView exibisse `IDCODE → OK` no barramento.  
+**Causa:** No protocolo SWD (ADIv5 §B4.3), o alvo atualiza `SWDIO` na borda de subida de `SWCLK`. O `readbit()` original subia `SWCLK`, aguardava ~2,4 µs (`MOVS r4, #100`) e só então lia `SIO_GPIO_IN` capturando 1 borda atrasado. Na captura do PulseView (12 MHz, `~+34,4 ms`), o alvo enviava `1, 0, 0` (`ACK=1 / OK`) **antes** das bordas de subida e trocava para `0, 0, 1` (`ACK[1]=0`, `ACK[2]=0`, `DATA[0]=1` — LSB de `0x0BC12477`) **após** cada subida, fazendo a sonda ler `0b100` (`ACK=4`) e abortar a transação.  
+**Correção:** Bloco de leitura (`LDR`/`LSRS`/`ANDS`) movido em `readbit()` (`src/swd/swd_phy.S`) para o final da fase `LOW`, **antes** da borda de subida de `SWCLK` (alinhado ao comportamento de referência do CMSIS-DAP `SW_DP.c`), mantendo o meio-ciclo `HIGH` com `MOVS r4, #200`.  
+**Evidência:** Na primeira execução após a correção, leitura válida e repetível de `ACK=1`, `DBG:IDCODE=0x0BC12477` e `DBG:IDCODE_OK` via `tools/dolos_host.py`.
+
+---
+
+### 10. Remoção de chamadas TinyUSB no Core 1 durante `swd_read()` (25/12/2026)
+
+**Sintoma:** Pausas de ~125 µs (antes do `ACK`) e ~50 µs (após o `ACK`) observadas na captura do PulseView dentro da transação `READ DPIDR`, além de violação da regra single-core da pilha TinyUSB.  
+**Causa:** Chamadas `transport_send_event()` (`OE=` e `ACK=`) dentro de `swd_read()` em `src/swd/swd_proto.c` (executado no Core 1) invocavam `tud_cdc_write()`/`tud_task()` concorrentemente com o Core 0.  
+**Correção:** Remoção das duas chamadas `transport_send_event()` de `swd_read()`, restringindo o acesso ao TinyUSB exclusivamente ao Core 0.  
+**Evidência:** Revalidação de `DBG:IDCODE=0x0BC12477` e `DBG:IDCODE_OK` em execuções consecutivas após a limpeza.
+
+---
+
 ## Adições — 10/06
 
 ### A. `swd_write` — Escrita genérica no DP/AP
@@ -208,29 +235,16 @@ swd\_read\_idcode()        ← lê e valida 0x0BC12477
 
 ---
 
-## Estado atual
+## Estado atual (atualizado em 25/12/2026)
 
-### Confirmado
+### Confirmado com evidência
 
-- Conexões SWD revisadas e corrigidas
-- Controle do pino RUN validado
-- Sequência de turnaround revisada
-- FSM de inicialização corrigida
-- Implementação de TARGETSEL concluída
-- Implementação de dormant wake concluída
+- Conexões SWD, resistores em série (`330 Ω` em `SWDIO`, `1 kΩ` em `RUN`) e cabo JST-SH validados
+- Sequência `line_reset → swd_wake_dormant (128-bit Selection Alert + 0x1A) → line_reset → TARGETSEL (0x01002927)` validada bit a bit no analisador lógico (PulseView @ 12 MHz)
+- Resposta `ACK=1 (0b001 / OK)` do RP2040 alvo confirmada no analisador lógico e no firmware
+- Leitura repetível de `DPIDR / IDCODE = 0x0BC12477` com verificação de paridade aprovada (`DBG:IDCODE_OK`)
+- Separação Core 0 (USB/FSM) / Core 1 (SWD sem TinyUSB) restabelecida em `swd_read()`
 
-### Ainda não confirmado
+### Próximo passo (Fase 3)
 
-- Saída correta do estado dormant
-- Seleção efetiva do alvo via TARGETSEL
-- Resposta válida do DAP
-- Leitura válida do IDCODE
-
-### Sintoma atual
-
-- ACK = 0b111 (7)
-- IDCODE = 0xFFFFFFFF
-
-### Próximo passo
-
-Validar o comportamento após a execução da sequência de dormant wake e verificar se ocorre transição para ACK válido durante a leitura do IDCODE.
+Avançar para transações completas de DP/AP: limpeza de erros sticky (`DP ABORT`), energização dos domínios de debug (`CTRL/STAT` `CSYSPWRUPREQ`/`CDBGPWRUPREQ` + verificação de `*ACK`), acesso ao `MEM-AP` e halt controlado do alvo.

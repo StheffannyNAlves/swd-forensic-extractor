@@ -79,7 +79,7 @@ writebit:
     .ltorg
 
 readbit:
-    PUSH {r4, lr}                  @ R5 e R7 pro lixo, economiza stack
+    PUSH {r4, lr}
 
     LDR r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWCLK)
@@ -93,19 +93,18 @@ readbit:
 1:  SUBS r4, r4, #1
     BNE 1b
 
-    @ HIGH half-cycle
-    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWCLK HIGH)
-
-    @ Atraso curto para estabilizar leitura
-    MOVS r4, #100
-2:  SUBS r4, r4, #1
-    BNE 2b
-
-    @ Captura do bit
+    @ Captura do bit ANTES da borda de subida
     LDR r0, [r1, #0x004]           @ SIO_GPIO_IN (Lê toda a porta)
     LSRS r0, r0, #DOLOS_PIN_SWDIO  @ Joga o bit de dado pro LSB
     MOVS r4, #1
     ANDS r0, r0, r4                @ Isola o bit (0 ou 1)
+
+    @ HIGH half-cycle (alvo atualiza para o próximo bit nesta subida)
+    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWCLK HIGH)
+
+    MOVS r4, #200
+2:  SUBS r4, r4, #1
+    BNE 2b
 
     @ Derruba Clock
     STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
@@ -116,6 +115,7 @@ readbit:
 
     POP {r4, pc}
     .ltorg
+  
 
 turnaround_host_to_target:
     PUSH {r4, r5, lr}

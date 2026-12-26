@@ -1,11 +1,9 @@
 #define SWD_PROTO_C
 #include "swd/swd_proto.h"
 #include "swd/swd_phy.h"
-#include "transport/usb_transport.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "hardware/structs/sio.h"
 
 void swd_enter_swd_mode(void) {
     line_reset();
@@ -13,7 +11,7 @@ void swd_enter_swd_mode(void) {
 
     line_reset();
 
-    // Transição JTAG -> SWD (0xE79E LSB-first)  
+    // Transição JTAG -> SWD (0xE79E LSB-first)
     // uint16_t sequence = JTAG_TO_SWD_SEQ;
     // for (int i = 0; i < 16; i++) {
     //     uint8_t bit = (sequence >> i) & 1;
@@ -53,7 +51,6 @@ static void send_request(uint8_t apndp, uint8_t rnw, uint8_t a2, uint8_t a3) {
     for (int i = 0; i < 8; i++) {
         writebit((request_packet >> i) & 1);
     }
-    
 }
 
 static uint32_t read_data(void) {
@@ -78,26 +75,16 @@ static uint8_t calculate_data_parity(uint32_t data) {
     return parity;
 }
 
-
 uint32_t swd_read(uint8_t apndp, uint8_t addr, uint8_t rnw) {
     send_request(apndp, rnw, (addr >> 2) & 1, (addr >> 3) & 1); // Envio do header
 
     turnaround_host_to_target();
 
-    // Lê OE direto do registrador
-    uint32_t oe = *(volatile uint32_t *)(0xD0000000 + 0x020);
-    char oe_msg[32];
-    snprintf(oe_msg, sizeof(oe_msg), "OE=0x%08lX\r\n", oe);
-    transport_send_event((uint8_t*)oe_msg, strlen(oe_msg));
-
     uint8_t ack = 0;
     for (int i = 0; i < 3; i++) {
         ack |= (readbit() << i);
     }
-    char ack_msg[32];
-    snprintf(ack_msg, sizeof(ack_msg), "ACK=%u\r\n", ack);
-    transport_send_event((uint8_t *)ack_msg, strlen(ack_msg));
-    
+
     if (ack == 0b001) { // ACK OK
         uint32_t data = read_data();
         uint8_t parity = readbit();
@@ -105,17 +92,13 @@ uint32_t swd_read(uint8_t apndp, uint8_t addr, uint8_t rnw) {
         turnaround_target_to_host();
 
         if (parity == calculate_data_parity(data)) {
-            //printf("C000\n");
-            //printf("IDCODE: 0x%08X\n", (unsigned int)data);
-            return data; // Return the read data
+            return data;
         } else {
-            //printf("S003\n");  // Parity error
-            return 0xFFFFFFFF; // Indicate error with a special value
+            return 0xFFFFFFFF;
         }
     } else {
-        turnaround_target_to_host(); // Ensure we return to host mode even on ACK error
-        //printf("S004\n");            // ACK error
-        return 0xFFFFFFFF;           // Indicate error with a special value
+        turnaround_target_to_host();
+        return 0xFFFFFFFF;
     }
 }
 
@@ -142,9 +125,6 @@ uint8_t swd_write(uint8_t apndp, uint8_t a2, uint8_t a3, uint32_t data_to_write)
     turnaround_target_to_host();
     return ack; // aborta em caso de WAIT ou FAULT
 }
-
- 
-
 
 void swd_write_targetsel(uint32_t target_id) {
     // Envia Header (DP, Write, Endereço 0x0C)
@@ -191,10 +171,8 @@ void swd_wake_dormant(void) {
     }
 
     // Activation Code para SWD (Valor 0x1A em exatamente 8 bits, LSB-first)
-    // Vai cuspir sequencialmente na linha: 0,1,0,1,1,0,0,0  
+    // Vai cuspir sequencialmente na linha: 0,1,0,1,1,0,0,0
     for (int i = 0; i < 8; i++) {
         writebit((0x1A >> i) & 1);
     }
 }
-
-
