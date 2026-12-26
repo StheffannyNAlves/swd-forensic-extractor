@@ -1,204 +1,179 @@
 .syntax unified
-   .cpu cortex-m0plus
-   .thumb
+    .cpu cortex-m0plus
+    .thumb
 
-   .set DOLOS_PIN_SWCLK, 2
-   .set DOLOS_PIN_SWDIO, 3
+    .set DOLOS_PIN_SWCLK, 2
+    .set DOLOS_PIN_SWDIO, 3
 
-   .global swd_phy_init
-   .type swd_phy_init, %function
+    .global swd_phy_init
+    .type swd_phy_init, %function
+    .global readbit
+    .type readbit, %function
+    .global writebit
+    .type writebit, %function
+    .global turnaround_host_to_target
+    .type turnaround_host_to_target, %function
+    .global turnaround_target_to_host
+    .type turnaround_target_to_host, %function
+    .global line_reset
+    .type line_reset, %function
 
-   .global readbit
-   .type readbit, %function
-
-   .global writebit
-   .type writebit, %function
-
-   .global turnaround_host_to_target
-   .type turnaround_host_to_target, %function
-
-   .global turnaround_target_to_host
-   .type turnaround_target_to_host, %function
-
-   .global line_reset
-   .type line_reset, %function
-
-   .equ DOLOS_SIO_BASE,         0xD0000000
-   .equ DOLOS_SIO_GPIO_IN,      0x004   @ read current pin state
-   .equ DOLOS_SIO_GPIO_OUT_SET, 0x014   @ force specific pins HIGH
-   .equ DOLOS_SIO_GPIO_OUT_CLR, 0x018   @ force specific pins LOW
-   .equ DOLOS_SIO_GPIO_OE_SET,  0x024   @ enable output
-   .equ DOLOS_SIO_GPIO_OE_CLR,  0x028   @ disable output
-
+    @ Constantes de Base para o M0+
+    @ SIO_GPIO_IN       = 0x004 
+    @ SIO_GPIO_OUT_SET  = 0x014 
+    @ SIO_GPIO_OUT_CLR  = 0x018 
+    @ SIO_GPIO_OE_SET   = 0x024 
+    @ SIO_GPIO_OE_CLR   = 0x028 
 
 swd_phy_init:
-    PUSH {r4, r5, lr}
+    PUSH {r4, lr}
 
-    LDR r1, =DOLOS_SIO_BASE
+    LDR r1, =0xD0000000
+    MOVS r2, #(1 << DOLOS_PIN_SWCLK) | (1 << DOLOS_PIN_SWDIO)
+    STR r2, [r1, #0x24]            @ SIO_GPIO_OE_SET (Ambos como saída)
+
     MOVS r2, #(1 << DOLOS_PIN_SWCLK)
+    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK em LOW)
 
-    MOVS r5, #0x24
-    STR r2, [r1, r5]               @ SWCLK as output via GPIO_OE_SET
+    MOVS r2, #(1 << DOLOS_PIN_SWDIO)
+    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWDIO em HIGH)
 
-    MOVS r5, #0x18
-    STR r2, [r1, r5]               @ Clear clock — SWCLK starts LOW
-
-    POP {r4, r5, pc}
+    POP {r4, pc}
     .ltorg
 
 writebit:
-    PUSH {r4, r5, r6, lr}          @ save registers
+    PUSH {r4, r5, lr}              @ Registradores otimizados (sem r6, r7)
 
     LDR r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWCLK)
     MOVS r3, #(1 << DOLOS_PIN_SWDIO)
 
     @ LOW half-cycle
-    MOVS r6, #DOLOS_SIO_GPIO_OUT_CLR
-    STR r2, [r1, r6]               @ SWCLK LOW
+    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
 
-    LSLS r4, r0, #DOLOS_PIN_SWDIO  @ If R0=1, R4=0x08. If R0=0, R4=0x00
-    SUBS r5, r3, r4                 @ If R4=0x08 -> R5=0x00 / If R4=0x00 -> R5=0x08
+    @ Matemática Branchless da Sthe (Perfeita)
+    LSLS r4, r0, #DOLOS_PIN_SWDIO
+    SUBS r5, r3, r4
 
-    MOVS r6, #DOLOS_SIO_GPIO_OUT_SET
-    STR r4, [r1, r6]               @ Apply data
+    @ Aplica a máscara no pino de Dados
+    STR r4, [r1, #0x14]            @ SIO_GPIO_OUT_SET 
+    STR r5, [r1, #0x18]            @ SIO_GPIO_OUT_CLR 
 
-    MOVS r6, #DOLOS_SIO_GPIO_OUT_CLR
-    STR r5, [r1, r6]               @ Clear data
-
-    @ Cycle calculation: 1(LSLS) + 1(SUBS) + 3(STR) + 6(MOVS) = 11 cycles
-    @ 62 - 11 = 51 NOPs required
-    .rept 51
-        NOP
-    .endr
+    @ Atraso (~4.8us)
+    MOVS r4, #200
+1:  SUBS r4, r4, #1
+    BNE 1b
 
     @ HIGH half-cycle
-    MOVS r6, #DOLOS_SIO_GPIO_OUT_SET
-    STR r2, [r1, r6]               @ SWCLK HIGH
+    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWCLK HIGH)
 
-    @ 62 - 2 = 60 NOPs required for correct timing
-    .rept 60
-        NOP
-    .endr
+    @ Atraso (~4.8us)
+    MOVS r4, #200
+2:  SUBS r4, r4, #1
+    BNE 2b
 
-    POP {r4, r5, r6, pc}           @ Clear registers and jump back to caller
+    @ Garante clock em LOW no final
+    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR
+
+    POP {r4, r5, pc}
     .ltorg
 
 readbit:
-    PUSH {r4, r5, lr}
+    PUSH {r4, lr}
 
     LDR r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWCLK)
     MOVS r3, #(1 << DOLOS_PIN_SWDIO)
 
     @ LOW half-cycle
-    MOVS r5, #DOLOS_SIO_GPIO_OE_CLR
-    STR r3, [r1, r5]               @ SWDIO becomes input -> GPIO_OE_CLR with SWDIO mask
+    STR r3, [r1, #0x28]            @ SIO_GPIO_OE_CLR (SWDIO vira INPUT)
+    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
 
-    @ 62 - 2(MOVS) - 1(STR) = 59 remaining cycles
-    .rept 59
-        NOP
-    .endr
+    MOVS r4, #200
+1:  SUBS r4, r4, #1
+    BNE 1b
 
-    @ HIGH half-cycle
-    MOVS r5, #DOLOS_SIO_GPIO_OUT_SET
-    STR r2, [r1, r5]               @ SWCLK HIGH
-
-    MOVS r5, #DOLOS_SIO_GPIO_IN
-    LDR r0, [r1, r5]               @ Read all pins
-
-    LSRS r0, r0, #DOLOS_PIN_SWDIO  @ Shift SWDIO bit to position 0
-
+    @ Captura do bit ANTES da borda de subida
+    LDR r0, [r1, #0x004]           @ SIO_GPIO_IN (Lê toda a porta)
+    LSRS r0, r0, #DOLOS_PIN_SWDIO  @ Joga o bit de dado pro LSB
     MOVS r4, #1
-    ANDS r0, r0, r4                 @ Isolate bit
+    ANDS r0, r0, r4                @ Isola o bit (0 ou 1)
 
-    MOVS r5, #DOLOS_SIO_GPIO_OUT_CLR
-    STR r2, [r1, r5]               @ SWCLK LOW
+    @ HIGH half-cycle (alvo atualiza para o próximo bit nesta subida)
+    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWCLK HIGH)
 
-    @ 62 - 4(MOVS) - 2(STR) - 1(LDR) - 1(LSRS) - 1(ANDS) = 53 NOPs required
-    .rept 53
-        NOP
-    .endr
+    MOVS r4, #200
+2:  SUBS r4, r4, #1
+    BNE 2b
 
-    POP {r4, r5, pc}
+    @ Derruba Clock
+    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
+
+    MOVS r4, #200
+3:  SUBS r4, r4, #1
+    BNE 3b
+
+    POP {r4, pc}
     .ltorg
+  
 
-@ Turnaround -> Transition period between one side stopping transmission and the other starting.
-@ During this period, no one drives the wire. It remains at high impedance. This is necessary
-@ to avoid electrical conflict, one side wanting HIGH and the other LOW.
 turnaround_host_to_target:
     PUSH {r4, r5, lr}
-    LDR r1, =0xD0000000
+    LDR  r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWDIO)
     MOVS r4, #(1 << DOLOS_PIN_SWCLK)
 
-    MOVS r5, #DOLOS_SIO_GPIO_OE_CLR
-    STR r2, [r1, r5]               @ Release SWDIO — high impedance
+    STR  r2, [r1, #0x28]       @ OE_CLR — libera antes de clockar
 
-    @ HIGH half-cycle
-    MOVS r5, #DOLOS_SIO_GPIO_OUT_SET
-    STR r4, [r1, r5]               @ Activate SWCLK
+    STR  r4, [r1, #0x14]       @ SWCLK HIGH
+    MOVS r5, #200
+1:  SUBS r5, r5, #1
+    BNE  1b
 
-    @ 62 - 2(MOVS) - 1(STR) = 59 NOPs
-    .rept 59
-        NOP
-    .endr
+    STR  r4, [r1, #0x18]       @ SWCLK LOW
+    MOVS r5, #200
+2:  SUBS r5, r5, #1
+    BNE  2b
 
-    @ LOW half-cycle
-    MOVS r5, #DOLOS_SIO_GPIO_OUT_CLR
-    STR r4, [r1, r5]               @ Take down SWCLK
-
-    @ 62 - 2(MOVS) - 1(STR) = 59 NOPs
-    .rept 59
-        NOP
-    .endr
-
-    POP {r4, r5, pc}
+    POP  {r4, r5, pc}
     .ltorg
 
 turnaround_target_to_host:
     PUSH {r4, r5, lr}
-    LDR r1, =0xD0000000
+    LDR  r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWDIO)
     MOVS r4, #(1 << DOLOS_PIN_SWCLK)
 
-    @ HIGH half-cycle
-    MOVS r5, #DOLOS_SIO_GPIO_OUT_SET
-    STR r4, [r1, r5]               @ Activate SWCLK
+    STR  r4, [r1, #0x14]       @ SWCLK HIGH — SWDIO ainda input
+    MOVS r5, #200
+1:  SUBS r5, r5, #1
+    BNE  1b
 
-    @ 62 - 2(MOVS) - 1(STR) = 59 NOPs
-    .rept 59
-        NOP
-    .endr
+    STR  r4, [r1, #0x18]       @ SWCLK LOW
+    MOVS r5, #200
+2:  SUBS r5, r5, #1
+    BNE  2b
 
-    @ LOW half-cycle
-    MOVS r5, #DOLOS_SIO_GPIO_OUT_CLR
-    STR r4, [r1, r5]               @ Take down SWCLK
+    STR  r2, [r1, #0x24]       @ OE_SET — assume controle só depois
 
-    @ 62 - 2(MOVS) - 1(STR) = 59 NOPs
-    .rept 59
-        NOP
-    .endr
-
-    MOVS r5, #DOLOS_SIO_GPIO_OE_SET
-    STR r2, [r1, r5]               @ SWDIO assumes responsibility
-
-    POP {r4, r5, pc}
+    POP  {r4, r5, pc}
     .ltorg
-
 
 line_reset:
-    PUSH {r4, lr}
+    PUSH {r4, r5, lr}
 
-    MOVS r4, #50
-    MOVS r5, #1
-
-line_reset_loop:
-    MOVS r0, #1
-    BL writebit @ Executes the clock cycle by sending the HIGH bit through the SIO
-
+    MOVS r4, #64
+1:  MOVS r0, #1
+    BL   writebit
     SUBS r4, r4, #1
-    BNE line_reset_loop
+    BNE  1b
 
-    POP {r4, r5, pc}
+    MOVS r4, #8
+2:  MOVS r0, #0
+    BL   writebit
+    SUBS r4, r4, #1
+    BNE  2b
+
+    POP  {r4, r5, pc}
     .ltorg
+

@@ -1,141 +1,113 @@
 # Projeto Dolos — SWD Forensic Extractor
 
-![Status](https://img.shields.io/badge/Status-Sprint_1_(Foundation)-blue)
+![Status](https://img.shields.io/badge/Status-Fase_2_Validada_(IDCODE)-brightgreen)
 ![Platform](https://img.shields.io/badge/Platform-RP2040-c51a4a?logo=raspberry-pi)
-![Language](https://img.shields.io/badge/Language-C_(bare--metal_híbrido)-00599C?logo=c)
-![Toolchain](https://img.shields.io/badge/Toolchain-arm--none--eabi--gcc_13.2-orange)
+![Language](https://img.shields.io/badge/Language-C_%2B_ARM_Assembly-00599C?logo=c)
+![Toolchain](https://img.shields.io/badge/Toolchain-arm--none--eabi--gcc-orange)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-> Ferramenta de aquisição bare-metal que extrai e valida o conteúdo da memória Flash de um RP2040 alvo via protocolo SWD, usando outro RP2040 como sonda.
+> Sonda bare-metal baseada em RP2040 para comunicação SWD v2 (multidrop) e futura aquisição forense verificável da memória Flash externa de outro RP2040.
 
 ---
 
 ## O que é este projeto
 
-O **Dolos** transforma um Raspberry Pi Pico (Sonda) em um extrator forense capaz de adquirir **2 MB de firmware em menos de 60 segundos**, com validação criptográfica SHA-256 e registro estruturado da sessão, sem depender de nenhuma ferramenta de debug convencional (CMSIS-DAP, OpenOCD, picotool).
+O **Dolos** transforma uma Raspberry Pi Pico (sonda) em uma ferramenta de comunicação SWD de baixo nível voltada à aquisição forense de firmware. **A extração completa da Flash (até 2 MB em menos de 60 s), a verificação SHA-256 do dump e o relatório estruturado de sessão são metas das próximas fases, ainda não implementadas neste estágio.**
 
-O diferencial não está apenas em implementar SWD sem biblioteca pronta. Está em tratar a extração como uma **"operação forense"**: integridade verificável, política explícita de não-modificação do alvo e evidência auditável do processo.
+A proposta é implementar o protocolo SWD sem depender de um depurador convencional e evoluir a aquisição sob princípios forenses: integridade verificável, política explícita de não modificação do alvo e evidências auditáveis do processo.
 
 ### Origem
 
-Este projeto é continuação direta de uma fase de pesquisa onde o RP2040 foi controlado sem nenhuma abstração de SDK, boot manual, clock tree manual, GPIO e UART via MMIO direto. Essa fase estabeleceu a base técnica para as decisões de arquitetura aqui tomadas.
+Este projeto continua a baseline bare-metal onde o RP2040 foi controlado sem abstrações de SDK (boot manual, clock tree, GPIO via SIO e UART via MMIO direto):
 
-→ **[Ver Fase 0: uart-baremetal-rp2040](https://github.com/StheffannyNAlves/uart-baremetal-rp2040)**
+→ **[Ver Fase 0: Uart-baremetal-rp2040](https://github.com/StheffannyNAlves/Uart-baremetal-rp2040)**
 
 ---
 
-### Status
+## Status
 
-### Fase 1 — Concluída
+### Fase 1 — Concluída (`v0.1-fase1`)
 
 Fundação da sonda validada: ambiente de build, firmware modular, USB CDC funcional e controle do alvo.
 
-- [x] Ambiente CMake + TinyUSB configurado
-- [x] Firmware inicial modular com FSM mínima (ST_BOOT → ST_IDLE)
-- [x] Controle do pino RUN do alvo via GPIO
-- [x] USB CDC enumerado e validado com echo PC ↔ Sonda
-- [x] Comandos básicos de controle recebidos e respondidos via USB
+- [x] Ambiente CMake + Ninja + TinyUSB configurado com CI (`Build Firmware` + `Lint C`)
+- [x] Firmware modular com FSM no Core 0 (`BOOT → PLATFORM_INIT → IDLE`)
+- [x] Controle do pino `RUN` do alvo via GPIO (`GP14` + `tools/teste_run_dolos.py`)
+- [x] USB CDC enumerado e validado com comandos PC ↔ Sonda
 
-### Fase 2 — Em andamento
+### Fase 2 — Validação SWD / IDCODE (Concluída em 25/12/2026)
 
-Implementação da camada física SWD em assembly ARM via SIO e início da camada de protocolo.
+Camada física SWD em Assembly ARM Thumb (Cortex-M0+ via SIO) e protocolo SWD v2 multidrop validados em bancada (RP2040 sonda → RP2040 Pico H alvo). Evidências completas em [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md).
 
-- [x] `swd_phy_init`: inicialização de GPIO_OE e estado inicial dos pinos
-- [x] `writebit`: transmissão determinística de 1 bit via SIO, timing calibrado por NOPs
-- [x] `readbit`: leitura de 1 bit com chaveamento de direção via GPIO_OE
+- [x] `swd_phy_init` — inicialização de `SIO_GPIO_OE` e estado idle (`SWCLK LOW`, `SWDIO HIGH`)
+- [x] `writebit` — transmissão determinística de 1 bit via SIO (~104 kHz @ 125 MHz)
+- [x] `readbit` — leitura de 1 bit com chaveamento de direção (`OE_CLR`) e amostragem antes da borda de subida de `SWCLK` (alinhada ao ARM ADIv5 / CMSIS-DAP)
 - [x] `turnaround_host_to_target` e `turnaround_target_to_host`
-- [x] `line_reset`: 50 ciclos HIGH via loop assembly
-- [x] `swd_enter_swd_mode`: sequência completa: line_reset → 0xE79E → line_reset → idle cycles
-- [ ] Validação no analisador lógico
-- [ ] Leitura do IDCODE
-- [ ] Navegação DAP
+- [x] `line_reset` — 64 ciclos `HIGH` + 8 ciclos `LOW` em Assembly
+- [x] `swd_enter_swd_mode` — sequência SWD v2 multidrop completa: `line_reset → swd_wake_dormant (Selection Alert 128 bits + 0x1A) → line_reset → TARGETSEL (0x01002927) → idle`
+- [x] Separação Core 0 (USB CDC / FSM) e Core 1 (SWD sem chamadas TinyUSB) via FIFO de hardware
+- [x] Validação bit a bit das formas de onda no analisador lógico (PulseView @ 12 MHz)
+- [x] Leitura válida e repetível de `ACK=1 (OK)` e `DPIDR / IDCODE = 0x0BC12477` via `tools/dolos_host.py`
+
+### Fase 3 — Próxima etapa (Planejada)
+
+- [ ] Limpeza de flags sticky (`DP ABORT`) e energização dos domínios de debug (`CTRL/STAT`)
+- [ ] Navegação DAP / acesso ao `MEM-AP` e halt controlado do RP2040 alvo (`DHCSR`)
+- [ ] Leitura verificável da Flash QSPI e pipeline de integridade no host
 
 ---
 
 ## Arquitetura
 
-O projeto adota uma arquitetura híbrida onde cada camada tem uma justificativa técnica explícita.
+A separação dual-core entre **Core 1** (SWD PHY + protocolo) e **Core 0** (FSM + TinyUSB CDC + controle de `RUN`) já está implementada na Fase 2 via FIFO inter-core; componentes de streaming de dump, buffer circular e relatório PDF no host pertencem às fases seguintes.
 
 ```mermaid
 flowchart TD
-    %% Estilização e formas semânticas para arquitetura multicore
-
     subgraph SONDA["Sonda RP2040 (Projeto Dolos)"]
         direction LR
 
-        subgraph CORE1["⚡ CORE 1 (Domínio Crítico / Tempo Real)"]
+        subgraph CORE1["Core 1 — Domínio SWD"]
             direction TB
-            PHY{{"SWD PHY<br>(Assembly ARM)"}}
-            PROT["Protocolo SWD / DAP<br>(C Bare-metal)"]
+            PHY{{"SWD PHY<br>(Assembly ARM / SIO)"}}
+            PROT["Protocolo SWD v2 / DAP<br>(C Bare-metal)"]
 
-            PHY ==>|Timing determinístico| PROT
+            PHY ==>|SIO 1 ciclo| PROT
         end
 
-        subgraph CORE0["CORE 0 (Domínio de I/O e Logs)"]
+        subgraph CORE0["Core 0 — Controle e I/O"]
             direction TB
-            BUF[/"Buffer Circular<br>de Logs em RAM"\]
+            FSM["FSM + Controle RUN / LCD"]
             USB{{"TinyUSB CDC<br>(Pico SDK)"}}
 
-            BUF -.->|Consumo Assíncrono| USB
+            FSM <--> USB
         end
 
-        SRAM[("SRAM Compartilhada<br>(FIFO HW)")]
+        FIFO[("FIFO Inter-core<br>(SIO Hardware)")]
 
-        %% Conexões internas de sincronização
-        PROT ===|Push de Ponteiros| SRAM
-        SRAM ===|Pull de Ponteiros| BUF
+        PROT <===|Opcodes / Respostas| FIFO
+        FIFO <===|IPC Síncrono| FSM
     end
 
-    ALVO["Alvo (RP2040)<br>Flash ROM / QSPI"]
-    HOST["Host (PC - Python)<br>FSM Espelhada / PDF"]
+    ALVO["Alvo (RP2040 Pico H)<br>DAP / Flash QSPI"]
+    HOST["Host (PC - Python)<br>tools/dolos_host.py"]
 
-    %% Conexões externas
-    PROT ===|Barramento SWD| ALVO
-    USB <==>|Transporte USB CDC| HOST
-
-    %% Definição de Classes (Paleta Tech/Hardware)
-    classDef sonda fill:#1E293B,stroke:#475569,stroke-width:2px,color:#F8FAFC,rx:10,ry:10
-    classDef core1 fill:#450A0A,stroke:#EF4444,stroke-width:2px,color:#FECACA,stroke-dasharray: 5 5
-    classDef core0 fill:#082F49,stroke:#0EA5E9,stroke-width:2px,color:#BAE6FD,stroke-dasharray: 5 5
-    classDef nodeCrit fill:#7F1D1D,stroke:#FCA5A5,stroke-width:1px,color:#FFF
-    classDef nodeIO fill:#0284C7,stroke:#7DD3FC,stroke-width:1px,color:#FFF
-    classDef mem fill:#4B5563,stroke:#D1D5DB,stroke-width:2px,color:#FFF
-    classDef ext fill:#111827,stroke:#10B981,stroke-width:2px,color:#FFF
-
-    class SONDA sonda
-    class CORE1 core1
-    class CORE0 core0
-    class PHY,PROT nodeCrit
-    class BUF,USB nodeIO
-    class SRAM mem
-    class ALVO,HOST ext
+    PROT ===|SWCLK / SWDIO| ALVO
+    FSM ---|GP14 -> RUN| ALVO
+    USB <==>|USB CDC| HOST
 ```
 
 ### Decisões de design
 
-**Por que bit-banging em Assembly e não PIO ou C?**
-  O pino `SWDCLK` opera de forma simétrica com atrasos calculados ciclo a ciclo via `NOPs`. Implementar em C delegaria o timing ao compilador, gerando instabilidade. O PIO automatizaria o processo, mas a implementação em Assembly ARM puro garante o controle cirúrgico e o determinismo necessários para auditoria forense.
-**Por que isolamento multicore (Core 1 vs Core 0)?**
-  Rotinas de exibição ou stacks de comunicação (como TinyUSB) possuem latências imprevisíveis de milissegundos. No Core 1, o barramento roda com **zero interrupções** e acesso exclusivo aos pinos via bloco **SIO (Single-cycle IO)** conectado ao barramento IOPORT do Cortex-M0+, garantindo escritas atômicas e livres de jitter de crossbar.
-**Por que o pino RUN é controlado sob Reset?**
-  Ao segurar a linha `RUN` do alvo em LOW antes da inicialização, a sonda impede o processador alvo de executar código local malicioso ou de reconfigurar os registradores do subsistema QSPI, assumindo o controle do silício a partir de um estado virgem e previsível.
+- **Bit-banging em Assembly ARM (via SIO `0xD0000000`):** dá controle explícito sobre cada transição de `SWCLK`, `SWDIO` e `OE` para estudo do protocolo e medição direta no analisador lógico.
+- **Core 1 dedicado ao SWD e Core 0 exclusivo para TinyUSB:** evita concorrência na pilha TinyUSB (single-core em bare-metal) e elimina pausas de USB no meio das transações SWD.
+- **Controle dedicado do pino `RUN` (`GP14`):** permite isolar e validar o reset físico do alvo antes de iniciar a sequência SWD.
 
 ---
 
-## Robustez e Tratamento de Erros (LUT)
+## Robustez, Erros (LUT) e Safe-Read (Planejados)
 
-O gerenciamento de falhas do sistema é centralizado em uma **Look-Up Table (LUT) estática** armazenada em Flash. Toda transição de erro na FSM passa obrigatoriamente pela função unificada `error_policy(code)`.
-
-As falhas são categorizadas por severidade, disparando reações determinísticas imediatas:
--`ACTION_RETRY`: Reexecução de operações (ex: colisões de `ACK_WAIT`).
--`ACTION_ABORT`: Encerramento seguro da sessão preservando os dados coletados até o momento.
--`ACTION_FATAL_HALT`: Paralisação imediata da sonda com liberação do pino `RUN` do alvo em HIGH (mecanismo de *Safety Net* contra travamentos).
-
----
-
-## Política de integridade: Safe-Read
-
-A sonda opera sob um modelo de **Safe-Read forçado por software**. Após o handshake inicial e a configuração estrita do subsistema QSPI/XIP do alvo, o firmware bloqueia qualquer envio de payloads de escrita. Qualquer tentativa de desvio ou comando não autorizado aborta a sessão imediatamente (`ST_ABORT`), invalidando o token de sessão criptográfico gerado no boot.
+- **Política de erros via LUT (`error_policy(code)`):** planejada para classificar falhas em `ACTION_RETRY`, `ACTION_ABORT` e `ACTION_FATAL_HALT` (com liberação de `RUN` em `HIGH`). Ainda não implementada.
+- **Política *Safe-Read*:** diretriz planejada para restringir escritas no alvo e preservar evidências durante a futura aquisição da Flash QSPI/XIP. Ainda não validada em extração completa.
 
 ---
 
@@ -143,54 +115,67 @@ A sonda opera sob um modelo de **Safe-Read forçado por software**. Após o hand
 
 ### Componentes
 
-- 2× Raspberry Pi Pico
-- 1× Resistor 330 Ω
-- 1× Resistor 1 kΩ
-- Analisador lógico (ex: Hantek 6022BL com DSView)
-- Protoboard e jumpers
+- 2× Raspberry Pi Pico (sonda RP2040 + alvo Pico H com conector debug JST-SH)
+- 1× Resistor **330 Ω** (proteção/amortecimento série em `SWDIO`)
+- 1× Resistor **1 kΩ** (série em `RUN`)
+- Cabo JST-SH 3 vias (1,00 mm)
+- Analisador lógico (ex.: Hantek 6022BL com PulseView / DSView)
+- *(Opcional)* Display LCD 16×2 I²C (`PCF8574T` @ `0x27` em `GP4`/`GP5`)
 
 ### Ligação Sonda → Alvo
 
-| Sinal | GPIO Sonda | Componente | Pino Alvo | Função |
-| :------ | :---------- | :----------- | :---------- | :------- |
-| SWCLK | `GP2` | Fio direto | `SWCLK` | Clock SWD —> sempre saída |
-| SWDIO | `GP3` | Resistor **330 Ω** série | `SWDIO` | Dados bidirecionais |
-| RESET | `GP22` | Resistor **1 kΩ** série | `RUN` (pino 30) | Kill switch |
-| GND | `GND` | Fio direto | `GND` | Referência comum —> obrigatório |
+Com a Pico H alvo vista de cima e a porta USB no topo, o conector JST-SH de 3 vias tem **Esquerda = `SWCLK` · Meio = `GND` · Direita = `SWDIO`**. Alimentando as duas placas por portas USB separadas, **não interligue `VBUS` nem `3V3`** — conecte apenas o `GND` comum e os sinais abaixo:
+
+| Sinal | GPIO Sonda | Pino físico Sonda | Componente | Pino Alvo | Função |
+| :--- | :--- | ---: | :--- | :--- | :--- |
+| **SWCLK** | `GP2` | Pino 4 | Direto (JST-SH Pino 1) | `SWCLK` | Clock SWD (sempre saída) |
+| **SWDIO** | `GP3` | Pino 5 | Resistor **330 Ω** série (JST-SH Pino 3) | `SWDIO` | Dados bidirecionais |
+| **RESET** | `GP14` | Pino 19 | Resistor **1 kΩ** série | `RUN` (Pino 30) | Controle de reset do alvo |
+| **GND** | `GND` | Pino 3 (ou 8/18/38) | Direto (JST-SH Pino 2) | `GND` | Referência comum (obrigatório) |
 
 ---
 
-## Como compilar
+## Como compilar e testar
 
 ### Requisitos
 
-| Ferramenta | Versão |
-| ------------ | -------- |
-| `arm-none-eabi-gcc` | 13.2 |
-| CMake | ≥ 3.13 |
-| [Pico SDK](https://github.com/raspberrypi/pico-sdk) | em `PICO_SDK_PATH` |
+| Ferramenta | Versão / Observação |
+| :--- | :--- |
+| `arm-none-eabi-gcc` | ≥ 13.2 |
+| CMake + Ninja | CMake ≥ 3.13 |
+| [Pico SDK](https://github.com/raspberrypi/pico-sdk) | submódulo em `lib/pico-sdk` ou `PICO_SDK_PATH` |
+| Python 3 + `pyserial` | scripts de host em `tools/` |
 
 ### Build
 
 ```bash
-git clone https://github.com/StheffannyNAlves/swd-forensic-extractor.git
-cd swd-forensic-extractor/firmware
+git clone --recurse-submodules https://github.com/StheffannyNAlves/swd-forensic-extractor.git
+cd swd-forensic-extractor
 
-mkdir build && cd build
-cmake ..
-make -j$(nproc)
+cmake -S . -B build -G Ninja -DPICO_BOARD=pico
+cmake --build build
 ```
 
-Para flashar: segure BOOTSEL no Pico sonda, conecte o USB e copie `dolos.uf2` para o drive que aparecer.
+Para gravar na sonda: segure `BOOTSEL` ao conectar a Pico sonda na USB e copie `build/dolos.uf2` para a unidade `RPI-RP2`.
+
+### Validação em bancada
+
+```bash
+# 1. Validar controle isolado do pino RUN (HOLD ~0 V / RELEASE ~3,3 V)
+python3 tools/teste_run_dolos.py
+
+# 2. Executar entrada SWD v2 + leitura do DPIDR / IDCODE (esperado: 0x0BC12477)
+python3 tools/dolos_host.py
+```
 
 ---
 
 ## Referências
 
-- [RP2040 Datasheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf) — §2.3.1 (SIO), §4.7 (Watchdog)
-- [ARM ADIv5 Architecture Specification](https://developer.arm.com/documentation/ihi0031/latest) — protocolo SWD
+- [RP2040 Datasheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf) — §2.3.1 (SIO), §2.3.4 (Debug / SWD Multidrop), §2.14 (Resets), §4.7 (Watchdog)
+- [ARM ADIv5 Architecture Specification (IHI 0031)](https://developer.arm.com/documentation/ihi0031/latest) — §B4.3 (SW-DP / TARGETSEL), §B5.3 (Dormant Operation)
 - [ARMv6-M Architecture Reference Manual](https://developer.arm.com/documentation/ddi0419/latest) — DHCSR, Cortex-M0+
-- [TinyUSB](https://github.com/hathach/tinyusb) — stack USB CDC
+- [TinyUSB](https://docs.tinyusb.org/) — stack USB CDC
 
 ---
 

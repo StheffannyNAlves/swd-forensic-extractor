@@ -1,66 +1,32 @@
-// Initial firmware
+#include "app/app.h"
 #include "bsp/board.h"
+#include "core0/core0_tasks.h"
+#include "core1/core1_tasks.h"
+#include "display/lcd.h"
 #include "hardware/watchdog.h"
+#include "pico/multicore.h"
 #include "pico/stdlib.h"
+#include "platform/platform_init.h"
+#include "swd/swd_phy.h"
+#include "swd/swd_proto.h"
 #include "target/target_ctrl.h"
 #include "transport/usb_transport.h"
+
 #include <stdbool.h>
 #include <stdint.h>
-
-// Initial States
-typedef enum { BOOT, PLATAFORM_INIT, IDLE, ERROR, WATCHDOG_RESET } fsm_state;
-
-fsm_state current_state = BOOT;
-
-void fsm_run() {
-    switch (current_state) {
-    case BOOT:
-        if (watchdog_caused_reboot()) {
-            current_state = WATCHDOG_RESET;
-        } else {
-            current_state = PLATAFORM_INIT;
-        }
-        break;
-
-    case WATCHDOG_RESET:
-        // The event is logged, and normal initialization follows.
-        transport_set_watchdog_flag();
-        current_state = PLATAFORM_INIT;
-        break;
-
-    case PLATAFORM_INIT:
-        board_init();
-        transport_usb_init();
-        if (!watchdog_caused_reboot()) { // Enables watchdog timer only during boot
-                                         // normal
-            watchdog_enable(8000, true);
-        }
-        target_ctrl_init();
-        target_reset_high(); // Guaranteed target released.
-        current_state = IDLE;
-        break;
-
-    case IDLE:
-        transport_process_commands();
-        break;
-    case ERROR:
-    default:
-        target_reset_high();
-        while (1) {
-            transport_usb_task();
-        }
-
-        break;
-    }
-}
+#include <stdio.h> // Added for debugging
 
 int main() {
+    gpio_set_function(2, GPIO_FUNC_SIO);
+    gpio_set_function(3, GPIO_FUNC_SIO);
+    gpio_pull_up(3);
+    multicore_launch_core1(core1_entry);
     while (1) {
-        fsm_run();
+        fsm_run(); // core 0
         transport_usb_task();
-        /* if (current_state != ERROR){
-          watchdog_update();
-        }*/
+        // if (current_state != ERROR){
+        //   watchdog_update();
+        // }
     }
 
     return 0;
