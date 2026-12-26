@@ -175,7 +175,7 @@ O módulo `HW-209` utilizado (variante de 8 canais com MOSFETs BSS138, sem pino 
 1. Inicialização: `SWD PROBE v1.0` / `SYS: BOOTING...`
 2. Espera por comando: `[ IDLE STATE ]` / `AWAITING HOST...`
 3. Reset do alvo: `[ TARGET RST ]` / `ASSERTING LOW...`
-4. Entrada SWD v2: `[ LINK CONFIG ]` / `TX: JTAG -> SWD`
+4. Entrada SWD v2: `[ LINK CONFIG ]` / `TX: SWDv2 WAKE`
 5. Leitura de `DPIDR`: `DPIDR READ` / `REQ CORE ID...`
 6. Sucesso: `IDCODE OK` / `ID: 0x0BC12477` *(retorna automaticamente para `IDLE` após a exibição)*
 

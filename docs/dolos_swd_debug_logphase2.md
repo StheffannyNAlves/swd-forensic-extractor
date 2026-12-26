@@ -96,6 +96,8 @@ POP {r4, r5, pc}
 
 **Justificativa:** No protocolo SWD, o clock é o árbitro da transferência de controle da linha. Quem libera, libera após o clock. Quem assume, assume antes do clock. Isso garante que nunca há dois drivers simultâneos na linha e que o alvo tem referência temporal exata de quando a sonda parou de transmitir.
 
+> **Nota histórica (26/12/2026):** o registro acima preserva o rascunho de 10/06. No `src/swd/swd_phy.S` validado na Fase 2, `turnaround_host_to_target` executa `OE_CLR` **antes** do pulso de clock (liberando a linha imediatamente para o alvo) e `turnaround_target_to_host` executa `OE_SET` **após** o pulso de clock (evitando contenção no barramento) — comportamento verificado no PulseView @ 12 MHz com `ACK=1` e `DPIDR = 0x0BC12477`.
+
 ---
 
 ### 6\. Sequência de reset na FSM invertida
@@ -112,7 +114,8 @@ READ\_IDCODE → swd\_read\_idcode()
 
 **Justificativa:** A sequência foi alterada para manter o alvo em reset durante a entrada no modo SWD.
 A expectativa é que o DAP esteja disponível imediatamente após a liberação do RUN, reduzindo possíveis condições de corrida entre a inicialização do alvo e a tentativa de comunicação da sonda.
-Resultado definitivo ainda pendente de validação através da leitura bem-sucedida do IDCODE.
+
+> **Nota histórica (26/12/2026):** no firmware dual-core validado na Fase 2 (`src/core0/core0_tasks.c`), a FSM executa o pulso de reset completo em `TARGET_HOLD_RESET` (`target_reset_low() → sleep_ms(10) → target_reset_high() → busy_wait_us(1000)`) **antes** de `ENTER_SWD` acionar o Core 1. Esse fluxo foi validado em bancada com leitura repetível de `DPIDR = 0x0BC12477` e captura no PulseView mostrando `RUN` estável em `HIGH` durante toda a transação SWD.
 
 ---
 
@@ -121,7 +124,8 @@ Resultado definitivo ainda pendente de validação através da leitura bem-suced
 **Causa:** Sem delay entre derrubar o RUN e iniciar a sequência SWD, o alvo não tinha tempo de estabilizar.  
 **Correção:** `sleep_ms(10)` adicionado no estado `TARGET_HOLD_RESET` após `target_reset_low()`.  
 **Justificativa:** Foi adicionado um atraso de segurança após a ativação do reset para garantir a estabilização do alvo antes do início das transações SWD.
-A necessidade exata desse atraso ainda será confirmada experimentalmente.
+
+> **Atualização (26/12/2026):** a combinação `sleep_ms(10)` em `LOW` seguida de `target_reset_high()` + `busy_wait_us(1000)` em `TARGET_HOLD_RESET` foi validada em bancada na conclusão da Fase 2 (`ACK=1` e `DPIDR = 0x0BC12477` repetíveis). A caracterização do tempo mínimo absoluto não é necessária para encerrar a Fase 2.
 
 ---
 

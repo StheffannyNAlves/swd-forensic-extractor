@@ -126,7 +126,7 @@ void fsm_run() {
 
     case ENTER_SWD:
         lcd_set_state("[ LINK CONFIG ]");
-        lcd_set_error("TX: DORMANT->SWD");
+        lcd_set_error("TX: SWDv2 WAKE");
 
         transport_send_event((const uint8_t *)"DBG:ENTER_SWD\r\n", 15);
 
