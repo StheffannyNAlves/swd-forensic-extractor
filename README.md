@@ -108,6 +108,8 @@ swd-forensic-extractor/
 ├── .github/workflows/ci.yml        # CI: build do firmware (arm-none-eabi-gcc) e lint clang-format
 ├── CMakeLists.txt                  # Build CMake + Pico SDK + TinyUSB
 ├── docs/
+│   ├── especificacao_tecnica.md    # Especificação Técnica completa (Rev. 6 — Fases 0 a 5)
+│   ├── Projeto_Dolos_Especificacao_Tecnica_Rev6.pdf # Versão PDF A4 da Especificação Técnica Rev. 6
 │   ├── dolos_swd_debug_logphase2.md # Diário completo de depuração e validação da Fase 2
 │   └── assets/phase2/              # Capturas curadas do analisador lógico (PulseView @ 12 MHz)
 ├── include/
@@ -238,6 +240,8 @@ Captura final validada na Fase 2 com Hantek 6022BL / PulseView a **12 MHz** (`CH
 *Transação `IDCODE → OK → 0x0bc12477` com `SWCLK` contínuo (sem pausas de USB após isolar o Core 1 do TinyUSB) e `RUN` estável em `HIGH`.*
 
 → **Registro completo de depuração:** [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md) — diário cronológico dos **11 problemas isolados** (pinagem, `RUN`, `STR` em `swd_phy_init`, turnarounds, reset na FSM, cabo JST-SH, bug de amostragem `ACK=4`, remoção do TinyUSB no Core 1 e integração do LCD via `HW-209`), extensão SWD v2 (`swd_write`, `TARGETSEL` e `Dormant Wake`) e todas as **6 capturas comparativas** do PulseView.
+
+→ **Especificação Técnica (Rev. 6):** [`docs/especificacao_tecnica.md`](docs/especificacao_tecnica.md) ([versão PDF](docs/Projeto_Dolos_Especificacao_Tecnica_Rev6.pdf)) — arquitetura dual-core, protocolo SWD v2, orçamento quantitativo de throughput (< 60 s), controle dual-core do alvo, tabela de 64 códigos e política de erros (LUT).
 
 ---
 
