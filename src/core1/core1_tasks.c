@@ -60,6 +60,14 @@ void core1_entry(void) {
             break;
         }
 
+        case CMD_CORE1_MEM_WRITE32: {
+            uint32_t addr = multicore_fifo_pop_blocking();
+            uint32_t val = multicore_fifo_pop_blocking();
+            swd_status_t st = swd_mem_write32(addr, val);
+            multicore_fifo_push_blocking((uint32_t)st);
+            break;
+        }
+
         default:
             multicore_fifo_push_blocking(RESP_CORE1_FAIL);
             break;

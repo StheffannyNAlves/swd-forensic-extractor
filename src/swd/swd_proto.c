@@ -259,3 +259,11 @@ swd_status_t swd_mem_read32(uint32_t addr, uint32_t *out_val) {
 
     return swd_read(0, DP_REG_RDBUFF, out_val);
 }
+swd_status_t swd_mem_write32(uint32_t addr, uint32_t val) {
+    swd_status_t st = swd_write(1, AP_REG_TAR, addr);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    return swd_write(1, AP_REG_DRW, val);
+}

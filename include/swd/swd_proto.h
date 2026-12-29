@@ -19,6 +19,11 @@ extern "C" {
 #define AP_REG_TAR 0x04
 #define AP_REG_DRW 0x0C
 #define AP_REG_IDR 0x0C
+#define CORTEX_REG_DHCSR 0xE000EDF0U
+#define DHCSR_DBGKEY 0xA05F0000U
+#define DHCSR_C_DEBUGEN (1U << 0)
+#define DHCSR_C_HALT (1U << 1)
+#define DHCSR_S_HALT (1U << 17)
 
 typedef enum { SWD_OK = 0, SWD_WAIT, SWD_FAULT, SWD_PARITY_ERR, SWD_PROTO_ERR } swd_status_t;
 
@@ -31,6 +36,7 @@ swd_status_t swd_write(uint8_t apndp, uint8_t addr, uint32_t data_to_write);
 swd_status_t swd_ap_read_idr(uint32_t *out_idr);
 swd_status_t swd_mem_init(void);
 swd_status_t swd_mem_read32(uint32_t addr, uint32_t *out_val);
+swd_status_t swd_mem_write32(uint32_t addr, uint32_t val);
 
 uint32_t swd_read_idcode(void);
 

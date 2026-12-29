@@ -1,15 +1,20 @@
 #include "transport/usb_transport.h"
+#include "pico/time.h"
 #include "target/target_ctrl.h"
 #include "tusb.h"
 
 void transport_usb_init(void) { tusb_init(); }
 
 void transport_usb_task(void) { tud_task(); }
-
 void transport_send_event(const uint8_t *buffer, uint32_t tamanho) {
-    tud_cdc_write(buffer, tamanho);
-    tud_cdc_write_flush();
-    transport_usb_task();
+    uint32_t sent = 0;
+    absolute_time_t deadline = make_timeout_time_ms(100);
+    while (sent < tamanho && get_absolute_time() < deadline) {
+        uint32_t n = tud_cdc_write(buffer + sent, tamanho - sent);
+        sent += n;
+        tud_cdc_write_flush();
+        transport_usb_task();
+    }
 }
 
 static bool watchdog_reset_flag = false;

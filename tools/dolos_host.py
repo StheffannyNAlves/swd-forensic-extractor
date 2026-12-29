@@ -9,7 +9,7 @@ if not ports:
 port = ports[0]
 
 try:
-    ser = serial.Serial(port, 115200, timeout=5)
+    ser = serial.Serial(port, 115200, timeout=10)
 except Exception as e:
     print(f"Erro ao abrir a porta {port}: {e}")
     sys.exit(1)
@@ -35,12 +35,12 @@ try:
         response = raw_line.decode(errors="ignore").strip()
         print(f"[Sonda] -> {response}")
 
-        if "DBG:MEM_OK" in response:
-          print("\nSUCESSO: MEM-AP descoberto e memória do alvo lida via AHB!")
+        if "DBG:RESUME_OK" in response:
+          print("\nSUCESSO: Fase 3 validada (DAP, MEM-AP, Halt e Resume do Core 0)!")
           break
 
-        elif "DBG:IDCODE_FAIL" in response or "DBG:DP_PWR_FAIL" in response or "DBG:MEM_FAIL" in response:
-          print("\nERRO: Falha na comunicação SWD/DAP/MEM-AP.")
+        elif any(err in response for err in ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL")):
+          print("\nERRO: Falha durante a sequência SWD/DAP/Halt.")
           break
 
 except KeyboardInterrupt:
