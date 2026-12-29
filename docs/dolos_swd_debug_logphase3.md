@@ -134,4 +134,4 @@ As capturas de analisador lógico (Hantek 6022BL / PulseView @ **12 MHz**) cobri
 ### Próximo passo (Fase 4A — Aquisição Flash QSPI/XIP)
 - Selecionar e congelar também o **Core 1** do alvo (`CORE1_INSTANCE_ID = 0x11002927`) para evitar acessos concorrentes à Flash/barramento durante o dump;
 - Verificar/configurar a interface **SSI / XIP** para mapeamento estável da Flash QSPI externa (`0x10000000`);
-- Configurar auto-incremento de `TAR` em `AP_REG_CSW` e implementar streaming em blocos até **2 MB** (meta < 60 s conforme Especificação Técnica Rev. 6), preparando a camada *Safe-Read* e a LUT de erros na **Fase 4B**.
+- Configurar auto-incremento de `TAR` em `AP_REG_CSW` e implementar streaming em blocos até **2 MB** (meta < 60 s conforme Especificação Técnica Rev. 7), preparando a camada *Safe-Read* e a LUT de erros na **Fase 4B**.

@@ -34,7 +34,7 @@ O projeto dá continuidade à baseline bare-metal onde o RP2040 foi controlado s
 | **Fase 1** | Fundação da sonda: build CMake + Ninja, TinyUSB CDC, FSM no Core 0, controle de `RUN` (`GP14`) e CI | ✅ Concluída | Tag `v0.1-fase1` |
 | **Fase 2** | Camada física SWD em Assembly ARM (SIO), SWD v2 multidrop (`Dormant Wake` + `TARGETSEL`), isolamento Core 0/Core 1, leitura repetível de `DPIDR/IDCODE` (`0x0BC12477`) e LCD 16×2 I²C via `HW-209` | ✅ Concluída (26/12/2026) | Tag `v0.2-fase2` · [Log Fase 2](docs/dolos_swd_debug_logphase2.md) |
 | **Fase 3** | Navegação DAP (`DP ABORT`, `CTRL/STAT = 0xF0000000`), descoberta do `MEM-AP` (`IDR = 0x04770031`), leitura AHB (`CPUID`, BootROM) e `Halt`/`Resume` do Core 0 via `DHCSR` | ✅ Concluída (29/12/2026) | Tag `v0.3-fase3` · [Log Fase 3](docs/dolos_swd_debug_logphase3.md) |
-| **Fase 4 (4A/4B)** | **4A:** congelamento do Core 1 (`0x11002927`), inicialização SSI/XIP e dump da Flash QSPI (2 MB) com auto-incremento de `TAR`. **4B:** política *Safe-Read*, LUT de erros (`error_policy`) e Watchdog | ⏳ Planejada | Próxima etapa (Spec Rev. 6) |
+| **Fase 4 (4A/4B)** | **4A:** congelamento do Core 1 (`0x11002927`), inicialização SSI/XIP e dump da Flash QSPI (2 MB) com auto-incremento de `TAR`. **4B:** política *Safe-Read*, LUT de erros (`error_policy`) e Watchdog | ⏳ Planejada | Próxima etapa (Spec Rev. 7) |
 | **Fase 5 (5A/5B)** | **5A:** pipeline no host (`recv_dump.py`, `verify_dump.py`), streaming binário e validação SHA-256 vs. `picotool`. **5B:** bancada com osciloscópio Hantek, replay JSON e relatório auditável | ⏳ Planejada | Placeholders criados |
 
 ### O que já está validado em bancada
@@ -111,8 +111,8 @@ swd-forensic-extractor/
 ├── .github/workflows/ci.yml        # CI: build do firmware (arm-none-eabi-gcc) e lint clang-format
 ├── CMakeLists.txt                  # Build CMake + Pico SDK + TinyUSB
 ├── docs/
-│   ├── especificacao_tecnica.md    # Especificação Técnica completa (Rev. 6 — Fases 0 a 5)
-│   ├── Projeto_Dolos_Especificacao_Tecnica_Rev6.pdf # Versão PDF A4 da Especificação Técnica Rev. 6
+│   ├── especificacao_tecnica.md    # Especificação Técnica completa (Rev. 7 — Fases 0 a 5)
+│   ├── Projeto_Dolos_Especificacao_Tecnica_Rev7.pdf # Versão PDF A4 da Especificação Técnica Rev. 7
 │   ├── dolos_swd_debug_logphase2.md # Diário completo de depuração e validação da Fase 2
 │   ├── dolos_swd_debug_logphase3.md # Log de implementação, fixes e validação da Fase 3
 │   └── assets/phase2/              # Capturas curadas do analisador lógico (PulseView @ 12 MHz)
@@ -249,7 +249,7 @@ Captura final validada na Fase 2 com Hantek 6022BL / PulseView a **12 MHz** (`CH
 
 → **Registro completo da Fase 2:** [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md) — diário cronológico dos **11 problemas isolados** (pinagem, `RUN`, `STR` em `swd_phy_init`, turnarounds, reset na FSM, cabo JST-SH, bug de amostragem `ACK=4`, remoção do TinyUSB no Core 1 e integração do LCD via `HW-209`), extensão SWD v2 (`swd_write`, `TARGETSEL` e `Dormant Wake`) e todas as **6 capturas comparativas** do PulseView.
 
-→ **Especificação Técnica (Rev. 6):** [`docs/especificacao_tecnica.md`](docs/especificacao_tecnica.md) ([versão PDF](docs/Projeto_Dolos_Especificacao_Tecnica_Rev6.pdf)) — arquitetura dual-core, protocolo SWD v2, orçamento quantitativo de throughput (< 60 s), controle dual-core do alvo, tabela de 64 códigos e política de erros (LUT).
+→ **Especificação Técnica (Rev. 7):** [`docs/especificacao_tecnica.md`](docs/especificacao_tecnica.md) ([versão PDF](docs/Projeto_Dolos_Especificacao_Tecnica_Rev7.pdf)) — arquitetura dual-core, protocolo SWD v2, orçamento quantitativo de throughput (< 60 s), controle dual-core do alvo, tabela de 64 códigos e política de erros (LUT).
 
 ---
 

@@ -2,28 +2,34 @@
 
 *Sonda Forense Bare-Metal para Aquisição Segura de Firmware via SWD em RP2040*
 
-**Especificação Técnica — Rev. 6**
+**Especificação Técnica — Rev. 7**
 
-*Inclui: Arquitetura Multicore · Isolamento de Domínio · Protocolo SWD v2 Multidrop · Display LCD I²C (HW-209) · Buffer Circular de Logs · Caracterização Física do Meio*
+*Inclui: Arquitetura Multicore · Isolamento de Domínio · Protocolo SWD v2 Multidrop · DAP/MEM-AP e Controle via DHCSR · Display LCD I²C (HW-209) · Buffer Circular de Logs · Caracterização Física do Meio*
 
-> **Metadados da Revisão:** Revisão: **Rev. 6** · Data de referência: **26/12/2026** · Estado validado em hardware: **Fases 0, 1 e 2 (`v0.2-fase2`)** · Repositório: [`StheffannyNAlves/swd-forensic-extractor`](https://github.com/StheffannyNAlves/swd-forensic-extractor)
+> **Metadados da Revisão:** Revisão: **Rev. 7** · Data de referência: **29/12/2026** · Estado validado em hardware: **Fases 0, 1, 2 e 3 (`v0.3-fase3`)** · Repositório: [`StheffannyNAlves/swd-forensic-extractor`](https://github.com/StheffannyNAlves/swd-forensic-extractor)
 
 ---
 
-## Changelog — Rev. 5 → Rev. 6
+## Changelog — Rev. 6 → Rev. 7
 
-Esta revisão sincroniza a especificação técnica com os resultados experimentais validados em bancada no encerramento da **Fase 2 (`v0.2-fase2`, 26/12/2026)**, mantendo intactas as decisões estruturais consolidadas nas revisões anteriores e diferenciando explicitamente o que está **validado em hardware** do que permanece **planejado**.
+Esta revisão sincroniza a especificação técnica com os resultados experimentais validados em hardware real no encerramento da **Fase 3 (`v0.3-fase3`, 29/12/2026)**, mantendo intacta a fronteira explícita entre o que está **validado em bancada (Fases 0 a 3)** e o que permanece **planejado (Fases 4A/4B e 5A/5B)**.
 
 | Seção | Alteração | Impacto |
 | :--- | :--- | :--- |
-| Capa / Metadados | Atualização para Rev. 6 (26/12/2026) com referência à tag `v0.2-fase2` | Rastreabilidade entre especificação e código |
-| 2 / 11.6 / 11.12 | Camada física corrigida para Assembly ARM (SIO) com `OE_SET` (`0x024`), `OE_CLR` (`0x028`), amostragem pré-borda em `readbit()`, turnarounds validados e clock real de **~104 kHz** @ 125 MHz | Elimina contradição interna da Rev. 5 e registra o timing real validado |
-| 1 / 3 / 6.3 / 7.1 / 10.2 / 11.7 / 14.2 / 20 (`S002`) | Substituição do `JTAG-to-SWD` legado (`0xE79E`) pelo fluxo **SWD v2 multidrop (ARM ADIv5.2 §B5.3)**: `Dormant Wake` (128-bit *Selection Alert* + `0x1A`) + `TARGETSEL` (`0x99`, `0x01002927`) | Protocolo alinhado bit a bit ao RP2040 e ao PulseView |
-| 5 / 6.9 / 8.1 / 9.1 (`RF06`) / 10.2 / 11.5 / 12 / 18 / 19 | Display LCD 16×2 I²C (`PCF8574T` @ `0x27`) atualizado de "pendente" para **integrado e validado**, incluindo o conversor de nível **`HW-209`** (`3,3 V ↔ 5 V`, `A0/A1 ↔ B0/B1`) e execução síncrona no Core 0 | Remove pendências obsoletas e documenta proteção elétrica I²C |
-| 7.7 / 8.1 / 8.2 / 10.2 / 12 | Pinagem definitiva (`GP2`, `GP3`, `GP14`, `GP4`, `GP5`, JST-SH), controle de `RUN` (`GP14`) alocado no **Core 0** (pulso `LOW 10 ms → HIGH + 1 ms` antes de `ENTER_SWD`) e distinção entre FSM atual e FSM completa planejada | Arquitetura fiel ao firmware real da Fase 2 |
-| 16 | Cronograma realinhado às **Fases 0 a 5** do `README.md`, subdividindo Fases 4 e 5 em **núcleo forense (`4A`/`5A`)** e **robustez/polimento (`4B`/`5B`)** | Protege o núcleo de alto impacto contra inflação de escopo |
-| 8.1 / 14.11 | Identificação explícita do instrumento **Hantek 6022BL**: analisador lógico (`PulseView @ 12 MHz`) validado na Fase 2; osciloscópio conectado à meta `< 60 s` (`≥ 500 kHz`) | Separação clara entre evidência obtida e caracterização futura |
-| 3 / 6.4–6.5 / 7.2–7.3 / 9.2 / 10.2 / 11.8 / 20 / 21 | Refinamentos arquiteturais: orçamento quantitativo `< 60 s` (`524.288` palavras, `TAR` auto-inc, `≥ 500 kHz`), **LUT determinística pura** (remoção de heurística no fallback + adoção incremental) e **dual-core do alvo** (`Core 0`/`Core 1`) + pré-condição SSI/XIP | Elimina contradições internas e viabilidade física não contabilizada |
+| Capa / Metadados | Atualização para **Rev. 7 (29/12/2026)** com referência à tag `v0.3-fase3` e Fases 0–3 validadas | Rastreabilidade entre especificação, firmware e tag de release |
+| 11.7 / 14.2 | Retorno tipado `swd_status_t` (`SWD_OK`..`SWD_PROTO_ERR`), retries locais em `ACK=WAIT` (`SWD_MAX_WAIT_RETRIES = 8`) e **8 ciclos *idle* (`writebit(0)`)** pós-escrita em `swd_write()` | Conformidade ARM ADIv5 e base determinística para transações DP/AP |
+| 3 / 6.4 / 7.2 / 8.2 / 10 / 11.7 / 16 | Validação em hardware do **DAP** (`DP ABORT = 0x0000001E`, `DP CTRL/STAT = 0xF0000000`), **`MEM-AP`** (`AP IDR = 0x04770031`, `AP CSW = 0x23000002`), leituras AHB (`CPUID = 0x410CC601`, `BootROM = 0x0301754D`) e **Halt/Resume do Core 0** via `DHCSR` (`0x03030003 → 0x01040000`, hold 5 s) | Fase 3 concluída com evidência real; Fase 4A isolada como próxima etapa (Core 1 + SSI/XIP + QSPI) |
+| 7.7 / 8.2 / 11.2 / 11.12 | Inclusão dos opcodes IPC `0x3333`–`0x6666`, correção de deadlock na FIFO durante `MEM_PROBE` (`src/core1/core1_tasks.c`) e laço de dreno TX USB CDC em rajada (`make_timeout_time_ms(100)`) | Elimina travamento inter-core e truncamento de telemetria USB CDC |
+| 6.9 / 11.9 / 12 / 17.3 / 19 | Atualização dos 11 estados ativos da FSM (`v0.3-fase3`), telas do LCD (`DAP POWER UP`, `MEM-AP PROBE`, `HALTING CORE0`, `CORE0 HALTED`), `tools/dolos_host.py` (`timeout=10`) e evidências em `dolos_swd_debug_logphase3.md` | Documentação 100% alinhada ao firmware `src/core0/core0_tasks.c` e ao host |
+
+### Histórico resumido — Rev. 5 → Rev. 6
+
+| Seção (Rev. 6) | Alteração | Impacto |
+| :--- | :--- | :--- |
+| Capa / 2 / 11.6 | Camada física em Assembly ARM (SIO) com amostragem pré-borda, turnarounds validados e clock de **~104 kHz** @ 125 MHz | Timing real validado na Fase 2 (`v0.2-fase2`, 26/12/2026) |
+| 1 / 3 / 6.3 / 7.1 / 20 | Fluxo **SWD v2 multidrop** (`Dormant Wake` + `TARGETSEL 0x01002927`) e leitura de `DPIDR = 0x0BC12477` | Protocolo alinhado ao RP2040 e ao PulseView @ 12 MHz |
+| 6.9 / 8.1 / 11.5 / 19 | Display LCD 16×2 I²C (`PCF8574T` @ `0x27`) integrado com conversor **`HW-209`** (`3,3 V ↔ 5 V`) | Proteção elétrica I²C e feedback em tempo real no Core 0 |
+| 9.2 / 16 / 21 | Cronograma em Fases `4A/4B` e `5A/5B`, orçamento `< 60 s` e **LUT determinística pura** | Viabilidade física explícita e escopo priorizado |
 
 ### Histórico resumido — Rev. 3 → Rev. 5
 
@@ -48,7 +54,7 @@ Desenvolvimento de uma ferramenta forense bare-metal capaz de adquirir, de forma
 
 Este projeto propõe a construção de uma sonda forense embarcada baseada em RP2040, cujo objetivo é extrair o conteúdo da memória flash externa de outro RP2040 por meio da interface de debug SWD. Diferentemente de uma ferramenta de debug genérica, o foco aqui não é depuração interativa, mas sim aquisição controlada de firmware, com preocupação explícita com integridade, rastreabilidade e validação do material coletado.
 
-A sonda utiliza uma arquitetura híbrida com fronteiras explícitas: a **camada física SWD** é implementada em **Assembly ARM Cortex-M0+ puro** (acesso direto ao bloco SIO), a **camada de protocolo SWD v2 e operações DAP** é implementada em **C bare-metal**, e a infraestrutura de suporte — inicialização básica, controle de display I²C e transporte USB CDC — utiliza Pico SDK e TinyUSB confinados ao Core 0.
+A sonda utiliza uma arquitetura híbrida com fronteiras explícitas: a **camada física SWD** é implementada em **Assembly ARM Cortex-M0+ puro** (acesso direto ao bloco SIO), a **camada de protocolo SWD v2, navegação DAP/MEM-AP e controle via `DHCSR`** é implementada em **C bare-metal**, e a infraestrutura de suporte — inicialização básica, controle de display I²C e transporte USB CDC — utiliza Pico SDK e TinyUSB confinados ao Core 0.
 
 A proposta se diferencia por unir:
 
@@ -67,7 +73,8 @@ O problema central deste projeto é, portanto: como desenvolver uma ferramenta b
 
 - controle do reset do alvo e sincronização de estado *(validado na Fase 2)*
 - saída do estado dormente (*Dormant Wake*), seleção multidrop (`TARGETSEL`) e leitura do `DPIDR/IDCODE` *(validado na Fase 2)*
-- acesso ao DAP/`MEM-AP`, interrupção controlada dos núcleos do alvo (`Core 0` na Fase 3; `Core 0 + Core 1` na Fase 4A) e preparação explícita da interface SSI/QSPI/XIP *(planejado — Fases 3 e 4A)*
+- acesso ao DAP (`DP ABORT`, `CTRL/STAT`), descoberta do `MEM-AP` (`AP IDR`), leitura/escrita AHB e interrupção/retomada do `Core 0` via `DHCSR` *(validado — Fase 3)*
+- congelamento complementar do `Core 1` (`0x11002927`) e preparação explícita da interface SSI/QSPI/XIP *(planejado — Fase 4A)*
 - leitura sequencial da região de memória mapeada em blocos *(planejado — Fase 4)*
 - tratamento de falhas por política centralizada e não por lógica dispersa *(planejado — Fase 4)*
 - transporte confiável dos dados ao host, com validação incremental *(planejado — Fase 5)*
@@ -87,7 +94,7 @@ O critério de sucesso deste projeto não é funcionar em produção forense rea
 
 ## 5. Objetivo Geral
 
-Desenvolver uma sonda forense bare-metal baseada em RP2040 capaz de adquirir, em modo seguro e read-only, o conteúdo da memória flash externa de um RP2040 alvo via SWD v2, utilizando transporte USB CDC, validação criptográfica por SHA-256 completo e incremental, política de tratamento de falhas centralizada por LUT e registro estruturado e reproduzível da sessão de aquisição. O display LCD 16×2 I²C para reporte de estados e erros — acoplado via conversor de nível lógico bidirecional **`HW-209`** (`3,3 V ↔ 5 V`) — já está **integrado e validado na Fase 2 (`v0.2-fase2`)**.
+Desenvolver uma sonda forense bare-metal baseada em RP2040 capaz de adquirir, em modo seguro e read-only, o conteúdo da memória flash externa de um RP2040 alvo via SWD v2, utilizando transporte USB CDC, validação criptográfica por SHA-256 completo e incremental, política de tratamento de falhas centralizada por LUT e registro estruturado e reproduzível da sessão de aquisição. O display LCD 16×2 I²C para reporte de estados e erros — acoplado via conversor de nível lógico bidirecional **`HW-209`** (`3,3 V ↔ 5 V`) — já está **integrado e validado desde a Fase 2 (`v0.2-fase2`) e atualizado para os estados da Fase 3 (`v0.3-fase3`)**.
 
 ## 6. Objetivos Específicos
 
@@ -103,9 +110,9 @@ Desenvolver em Assembly ARM Cortex-M0+ (via SIO) rotinas de escrita e leitura de
 
 Construir a lógica de transmissão de headers, paridade par, leitura de ACK, sequência de saída do estado dormente (**Dormant Wake** — ARM ADIv5.2 §B5.3), seleção multidrop (**`TARGETSEL`**, `0x99` / `0x01002927`) e leitura repetível do `DPIDR/IDCODE` esperado do alvo (`0x0BC12477`).
 
-### 6.4 Controlar o estado do alvo para aquisição segura *(Parcial — reset validado na Fase 2; halt Core 0 na Fase 3; dual-core na Fase 4A)*
+### 6.4 Controlar o estado do alvo para aquisição segura *(Parcial — reset na Fase 2; halt/resume do Core 0 validado na Fase 3; dual-core na Fase 4A)*
 
-Garantir reset determinístico via pino `RUN` (`GP14`), conectar ao DAP e parar a CPU alvo via `DHCSR` (`C_HALT | C_DEBUGEN`). O RP2040 alvo expõe instâncias SWD v2 multidrop independentes (`Core 0 = 0x01002927`, `Core 1 = 0x11002927` e `Rescue DP = 0xF1002927`): a **Fase 3** valida o *halt* no `Core 0`, e a **Fase 4A** garante que ambos os núcleos estejam parados (ou `Core 1` em reset) antes da leitura da Flash externa.
+Garantir reset determinístico via pino `RUN` (`GP14`), conectar ao DAP e parar a CPU alvo via `DHCSR` (`C_HALT | C_DEBUGEN`). O RP2040 alvo expõe instâncias SWD v2 multidrop independentes (`Core 0 = 0x01002927`, `Core 1 = 0x11002927` e `Rescue DP = 0xF1002927`): a **Fase 3 (`v0.3-fase3`)** validou a energização do DAP (`CTRL/STAT = 0xF0000000`), a descoberta do `AHB-AP` (`IDR = 0x04770031`), leituras AHB (`CPUID`, BootROM) e o *halt*/*resume* controlado do `Core 0` (`DHCSR = 0x03030003 → 0x01040000`); a **Fase 4A** garantirá que também o `Core 1` esteja parado (ou em reset) antes da leitura da Flash externa.
 
 ### 6.5 Preparar a interface QSPI/XIP do alvo *(Planejado — Fase 4A)*
 
@@ -115,7 +122,7 @@ Verificar e, em caso de *cold start* sem Boot Stage 2 executado, configurar via 
 
 Ler a faixa de endereços de `0x10000000` até `0x10200000`, totalizando 2 MB de dados, de forma contínua e organizada em blocos, com hash SHA-256 calculado incrementalmente a cada 64 KB.
 
-### 6.7 Implementar o transporte dos dados ao host *(Parcial — CDC validado na Fase 1/2; streaming de dump planejado na Fase 5)*
+### 6.7 Implementar o transporte dos dados ao host *(Parcial — CDC e dreno TX em rajada validados nas Fases 1–3; streaming de dump planejado na Fase 5)*
 
 Transmitir os blocos extraídos via USB CDC para um software no computador responsável por reconstruir o dump final.
 
@@ -123,9 +130,9 @@ Transmitir os blocos extraídos via USB CDC para um software no computador respo
 
 Impor uma política de *Safe-Read*, bloqueando operações de escrita na flash do alvo e validando o dump obtido por meio de SHA-256 completo e checksums intermediários.
 
-### 6.9 Implementar o display de status e reporte de erros *(Validado — Fase 2)*
+### 6.9 Implementar o display de status e reporte de erros *(Validado — Fases 2 e 3; códigos completos na Fase 4)*
 
-Integrar um display LCD 16×2 via I²C (`i2c0` @ `100 kHz`, `GP4` SDA / `GP5` SCL, mochila `PCF8574T` @ `0x27`) protegido pelo conversor de nível lógico bidirecional **`HW-209`** (`3,3 V ↔ 5 V`, canais `A0/A1 ↔ B0/B1`) para exibição em tempo real dos estados da FSM e resultados de depuração (na Fase 2 exibindo `BOOT`, `IDLE`, `TARGET RST`, `LINK CONFIG / TX: SWDv2 WAKE`, `DPIDR READ` e `IDCODE OK / ID: 0x0BC12477` com retenção de 5 s). A cobertura completa dos códigos da Seção 20 será adicionada junto da LUT na Fase 4.
+Integrar um display LCD 16×2 via I²C (`i2c0` @ `100 kHz`, `GP4` SDA / `GP5` SCL, mochila `PCF8574T` @ `0x27`) protegido pelo conversor de nível lógico bidirecional **`HW-209`** (`3,3 V ↔ 5 V`, canais `A0/A1 ↔ B0/B1`) para exibição em tempo real dos estados da FSM e resultados de depuração (cobrindo da inicialização e leitura `IDCODE OK / ID: 0x0BC12477` na Fase 2 até `DAP POWER UP`, `MEM-AP PROBE`, `HALTING CORE0` e `CORE0 HALTED / DH: 0x03030003` com retenção de 5 s na Fase 3). A cobertura completa dos códigos da Seção 20 será adicionada junto da LUT na Fase 4B.
 
 ### 6.10 Registrar e documentar a sessão de aquisição *(Planejado — Fase 5)*
 
@@ -155,7 +162,7 @@ SWD é um protocolo serial de debug utilizado em arquiteturas ARM, permitindo ac
 
 ### 7.2 Controle do Estado do Alvo
 
-A leitura segura da memória depende do alvo estar em estado previsível. Por isso, a sonda controla o pino `RUN` do RP2040 (`GP14`) e, na **Fase 3**, executará *halt* controlado do `Core 0` (`0x01002927`) via `DHCSR` (`0xE000EDF0`). Como o RP2040 é dual-core, a **Fase 4A** estende o controle ao `Core 1` (`0x11002927`, ou manutenção explícita em reset), eliminando acessos concorrentes do alvo à QSPI/XIP ou DMA durante a aquisição.
+A leitura segura da memória depende do alvo estar em estado previsível. Por isso, a sonda controla o pino `RUN` do RP2040 (`GP14`) e, na **Fase 3 (`v0.3-fase3`)**, validou em hardware o *halt* e o *resume* controlados do `Core 0` (`0x01002927`) via `DHCSR` (`0xE000EDF0` → `0x03030003` com `S_HALT = 1` por 5 s, seguido de retomada limpa em `0x01040000`). Como o RP2040 é dual-core, a **Fase 4A** estende o controle ao `Core 1` (`0x11002927`, ou manutenção explícita em reset), eliminando acessos concorrentes do alvo à QSPI/XIP ou DMA durante a aquisição.
 
 ### 7.3 Flash Externa e QSPI/XIP
 
@@ -183,7 +190,7 @@ Uma aquisição técnica confiável exige não só coleta de bytes, mas também 
 >
 > Executar bit-banging de protocolo SWD, cálculo de hash, transporte USB CDC e atualização de display I²C no mesmo fluxo linear no mesmo core é inviável: qualquer latência introduzida pelo I²C ou pelo USB corrompe o timing crítico do bit-banging (como comprovado na Fase 2, onde duas chamadas temporárias de `transport_send_event()` no Core 1 inseriram pausas de ~125 µs e ~50 µs no `SWCLK`). O RP2040 tem dois cores simétricos que compartilham acesso à SRAM via crossbar, com uma FIFO hardware de 8 entradas para sincronização entre cores.
 >
-> A decisão de design implementada na Fase 2 divide estritamente os domínios de responsabilidade: o **Core 1** fica 100% dedicado à camada física e ao protocolo SWD, sem chamadas TinyUSB, sem I²C e sem bloqueio em I/O lento. O **Core 0** assume USB CDC, I²C do display LCD (`HW-209`), FSM principal, controle do pino `RUN` (`GP14`) e, na Fase 4, o gerenciamento do buffer circular de logs. Na extração de Flash (Fase 4), os dados residirão na SRAM compartilhada — a FIFO permanece exclusiva para opcodes, ponteiros e sinais de sincronização, nunca para os blocos de dados em si.
+> A decisão de design implementada na Fase 2 — e expandida na Fase 3 para operações DAP/`MEM-AP`/`DHCSR` com opcodes `0x3333`–`0x6666` e dreno TX USB CDC em `100 ms` — divide estritamente os domínios de responsabilidade: o **Core 1** fica 100% dedicado à camada física, ao protocolo SWD e às transações DP/AP, sem chamadas TinyUSB, sem I²C e sem bloqueio em I/O lento. O **Core 0** assume USB CDC, I²C do display LCD (`HW-209`), FSM principal, controle do pino `RUN` (`GP14`) e, na Fase 4, o gerenciamento do buffer circular de logs. Na extração de Flash (Fase 4A), os dados residirão na SRAM compartilhada — a FIFO permanece exclusiva para opcodes, ponteiros e sinais de sincronização, nunca para os blocos de dados em si.
 >
 > O determinismo da camada física é garantido por design de hardware: o Core 1 acessa os pinos GPIO exclusivamente via **SIO (Single-cycle IO, endereço base `0xD0000000`)**, conectado diretamente ao IOPORT do Cortex-M0+, sem passar pelo crossbar AHB/APB. Conforme especificado na seção 2.3.1 do RP2040 datasheet, acessos ao SIO completam em exatamente 1 ciclo de clock. Isso elimina o jitter de barramento presente em qualquer acesso GPIO convencional e torna o timing do `SWCLK` reproduzível e auditável — um requisito direto da cadeia de custódia forense.
 
@@ -218,23 +225,23 @@ O sistema é composto por dois RP2040 numa protoboard de 1660 pontos: a **Sonda*
 
 ### 8.2 Arquitetura de Software — Multicore
 
-A solução adota arquitetura multicore com separação estrita de domínios entre os dois cores do RP2040. A separação base via FIFO de hardware (`include/opcodes/ipc_opcodes.h`) já está **implementada e validada na Fase 2**; os blocos de streaming em SRAM compartilhada, LUT de erros e buffer circular de logs entram na **Fase 4**.
+A solução adota arquitetura multicore com separação estrita de domínios entre os dois cores do RP2040. A separação base via FIFO de hardware (`include/opcodes/ipc_opcodes.h`) foi **validada na Fase 2** e estendida na **Fase 3** para navegação DAP, descoberta do `MEM-AP`, leitura/escrita AHB e `Halt`/`Resume` do Core 0; os blocos de streaming em SRAM compartilhada, LUT de erros e buffer circular de logs entram na **Fase 4**.
 
 | Core | Domínio | Responsabilidades | Implementação | Restrição |
 | :--- | :--- | :--- | :--- | :--- |
-| **Core 1** | Tempo Real Crítico | Camada física SWD (`writebit`, `readbit`, `turnaround_*`, `line_reset`) ✅; protocolo SWD v2 (`swd_wake_dormant`, `TARGETSEL`, `DPIDR`) ✅; navegação DAP / `MEM-AP` / leitura QSPI e escrita nos buffers de SRAM compartilhada ⏳ | Assembly ARM puro (PHY via SIO `0xD0000000`) + C bare-metal (protocolo/DAP) | Zero TinyUSB, zero I²C, zero interrupções no caminho crítico. Acesso GPIO exclusivamente via SIO. Na Fase 4, se a FIFO encher ao sinalizar o Core 0, emite `M004` (Fatal) → `ACTION_FATAL_HALT`. Nunca bloqueia em spin-lock. |
-| **Core 0** | I/O e Gerenciamento | FSM principal, controle de `RUN` (`GP14`), USB CDC (TinyUSB) e LCD 16×2 I²C (`HW-209`) ✅; buffer circular de logs, LUT de erros, FSM espelhada de status e leitura dos buffers de SRAM compartilhada ⏳ | C com Pico SDK / TinyUSB | Tolerância à latência do USB e do I²C (chamadas síncronas de LCD não afetam o Core 1). Na Fase 4, gerencia o buffer circular e aciona `ACTION_ABORT` se o buffer estourar. |
+| **Core 1** | Tempo Real Crítico | Camada física SWD (`writebit`, `readbit`, `turnaround_*`, `line_reset`) ✅; protocolo SWD v2 (`swd_wake_dormant`, `TARGETSEL`, `DPIDR`) ✅; DAP (`DP ABORT`, `CTRL/STAT`), `MEM-AP` (`AP IDR`, `CSW`), leitura/escrita AHB e *halt*/*resume* do `Core 0` via `DHCSR` ✅; congelamento do `Core 1`, SSI/XIP, `TAR` auto-inc QSPI e buffers de SRAM compartilhada ⏳ | Assembly ARM puro (PHY via SIO `0xD0000000`) + C bare-metal (protocolo/DAP) | Zero TinyUSB, zero I²C, zero interrupções no caminho crítico. Acesso GPIO exclusivamente via SIO. Contrato simétrico de FIFO validado na Fase 3; na Fase 4, se a FIFO encher ao sinalizar o Core 0, emite `M004` (Fatal) → `ACTION_FATAL_HALT`. Nunca bloqueia em spin-lock. |
+| **Core 0** | I/O e Gerenciamento | FSM principal, controle de `RUN` (`GP14`), USB CDC (TinyUSB com dreno TX `100 ms`) e LCD 16×2 I²C (`HW-209`) ✅; buffer circular de logs, LUT de erros, FSM espelhada de status e leitura dos buffers de SRAM compartilhada ⏳ | C com Pico SDK / TinyUSB | Tolerância à latência do USB e do I²C (chamadas síncronas de LCD não afetam o Core 1). Na Fase 4, gerencia o buffer circular e aciona `ACTION_ABORT` se o buffer estourar. |
 
 ## 9. Requisitos do Sistema
 
 ### 9.1 Requisitos Funcionais
 
 - **RF01 — Seleção do alvo *(Validado — Fase 2)*:** a sonda deve executar a saída do estado dormente (*Dormant Wake*) e enviar a sequência de seleção multidrop (`TARGETSEL`) antes da leitura do `DPIDR/IDCODE`.
-- **RF02 — Controle de estado *(Parcial — `RUN` validado na Fase 2; halt na Fase 3)*:** a sonda deve controlar o pino `RUN` do alvo (`GP14`) e parar a CPU alvo via `DHCSR` antes da aquisição.
+- **RF02 — Controle de estado *(Parcial — `RUN` na Fase 2; halt/resume do Core 0 validado na Fase 3; Core 1 na Fase 4A)*:** a sonda deve controlar o pino `RUN` do alvo (`GP14`) e parar as CPUs do alvo via `DHCSR` antes da aquisição.
 - **RF03 — Inicialização da QSPI *(Planejado — Fase 4)*:** a sonda deve configurar via SWD os registradores do alvo necessários para acordar a flash externa antes da leitura.
 - **RF04 — Extração segura *(Planejado — Fase 4)*:** a ferramenta deve ler sequencialmente a região de `0x10000000` a `0x10200000`, totalizando 2 MB.
 - **RF05 — PC Suite *(Planejado — Fase 5)*:** o software no host deve receber os dados, calcular SHA-256 completo e incremental, e gerar relatório PDF da sessão.
-- **RF06 — Display de status *(Validado — Fase 2; códigos completos na Fase 4)*:** a sonda exibe em tempo real no LCD 16×2 I²C (`PCF8574T` @ `0x27` via conversor `HW-209`) o estado corrente da FSM e o resultado/código de operação.
+- **RF06 — Display de status *(Validado — Fases 2 e 3; códigos completos na Fase 4)*:** a sonda exibe em tempo real no LCD 16×2 I²C (`PCF8574T` @ `0x27` via conversor `HW-209`) o estado corrente da FSM e o resultado/código de operação.
 
 > **NOVO — RF07 — Rev. 3** *(Planejado — Fase 5)*
 >
@@ -257,24 +264,27 @@ Além da política *Safe-Read*, a ferramenta prevê os seguintes mecanismos de p
 
 ## 10. Fluxo de Operação do Sistema
 
-### 10.1 Fluxo Validado até a Fase 2 (`v0.2-fase2`)
+### 10.1 Fluxo Validado até a Fase 3 (`v0.3-fase3`)
 
 1. O Core 1 configura `GP2`/`GP3` em modo `SIO`, ativa pull-up em `GP3` e executa `swd_phy_init()` (`SWCLK LOW`, `SWDIO HIGH`).
 2. O Core 0 inicializa a plataforma, TinyUSB CDC, valida o Core 1 via FIFO (`CMD_CORE1_PING` → `RESP_CORE1_PONG`), inicializa o LCD 16×2 I²C (`HW-209`), exibe splash de boot (1,5 s), libera `RUN` em `HIGH` e entra em `IDLE`.
 3. Ao receber o comando de início de sessão do host (`tools/dolos_host.py`), o Core 0 executa o pulso de reset em `TARGET_HOLD_RESET`: `target_reset_low()` → `sleep_ms(10)` → `target_reset_high()` → `busy_wait_us(1000)`.
-4. O Core 0 envia `CMD_CORE1_ENTER_SWD` pela FIFO; o Core 1 executa a sequência SWD v2 multidrop validada no PulseView @ 12 MHz: `line_reset()` (64 HIGH + 8 LOW) → `swd_wake_dormant()` (8 HIGH → *Selection Alert* 128 bits → 4 LOW → `0x1A` LSB-first) → `line_reset()` → `swd_write_targetsel(0x01002927)` (header `0x99`, 3 ciclos ACK ignorados) → `2× idle LOW`.
-5. O Core 0 envia `CMD_CORE1_READ_IDCODE`; o Core 1 lê `DPIDR` (header `0xA5`, `ACK=1 / OK`, **`0x0BC12477`**, paridade par) e devolve o valor pela FIFO.
-6. O Core 0 envia `DBG:IDCODE_OK` ao host, exibe `IDCODE OK` / `ID: 0x0BC12477` no LCD por 5 s (mantendo `transport_usb_task()` ativo) e retorna a `IDLE`.
+4. O Core 0 envia `CMD_CORE1_ENTER_SWD` pela FIFO; o Core 1 executa a sequência SWD v2 multidrop: `line_reset()` (64 HIGH + 8 LOW) → `swd_wake_dormant()` (8 HIGH → *Selection Alert* 128 bits → 4 LOW → `0x1A` LSB-first) → `line_reset()` → `swd_write_targetsel(0x01002927)` (header `0x99`, 3 ciclos ACK ignorados) → `2× idle LOW`.
+5. O Core 0 envia `CMD_CORE1_READ_IDCODE`; o Core 1 lê `DPIDR` (header `0xA5`, `ACK=1 / OK`, **`0x0BC12477`**, paridade par), devolve pela FIFO e o Core 0 emite `DBG:IDCODE_OK` + exibe `IDCODE OK` / `ID: 0x0BC12477` no LCD.
+6. Em `DP_POWER_UP`, o Core 0 envia `CMD_CORE1_DP_POWER_UP (0x3333)`; o Core 1 executa `swd_dp_power_up()` (`DP ABORT = 0x0000001E`, `DP SELECT = 0x00000000`, `DP CTRL/STAT = 0x50000000` e polling até **`0xF0000000`**), e o Core 0 emite `DBG:DP_PWR_OK`.
+7. Em `MEM_PROBE`, o Core 0 envia `CMD_CORE1_MEM_INIT (0x4444)`; o Core 1 lê `AP IDR` via `SELECT = 0x000000F0` + `AP_REG_IDR` + `RDBUFF` (**`0x04770031`**) e configura `AP CSW = 0x23000002`. Em seguida, lê via `CMD_CORE1_MEM_READ32 (0x5555)` os endereços `0xE000ED00` (`CPUID = 0x410CC601`) e `0x00000010` (`BootROM = 0x0301754D`), emitindo `DBG:MEM_OK`.
+8. Em `HALT_CORE`, o Core 0 envia `CMD_CORE1_MEM_WRITE32 (0x6666)` para `DHCSR (0xE000EDF0)` com `0xA05F0003` (`DBGKEY | C_DEBUGEN | C_HALT`), confirma `0x03030003` (`S_HALT = 1`, `DBG:HALT_OK`) e retém `CORE0 HALTED` / `DH: 0x03030003` no LCD por 5 s (mantendo `transport_usb_task()` ativo e o LED do alvo congelado).
+9. Ao final dos 5 s, o Core 0 escreve `0xA05F0001` e depois `0xA05F0000` em `DHCSR`, confirma `0x01040000` (`S_HALT = 0`, `C_DEBUGEN = 0`), emite `DBG:RESUME_OK` e retorna a `IDLE`.
 
 ### 10.2 Fluxo Completo Alvo da Ferramenta (Fases 0–5)
 
 1. Inicializar USB CDC, GPIOs, Core 1 e LCD 16×2 I²C (`HW-209`). *(Validado — Fase 2)*
-2. Executar reset determinístico do alvo via pino `RUN` (`GP14`). *(Validado — Fase 2; variante "connect under reset" opcional caso necessária na Fase 3)*
+2. Executar reset determinístico do alvo via pino `RUN` (`GP14`). *(Validado — Fase 2)*
 3. Executar `line_reset()` inicial da interface SWD. *(Validado — Fase 2)*
 4. Executar **`swd_wake_dormant()`** (ARM ADIv5.2 §B5.3). *(Validado — Fase 2)*
 5. Executar `line_reset()` secundário e seleção do alvo via **`TARGETSEL`** (`0x01002927`). *(Validado — Fase 2)*
 6. Ler e validar o `DPIDR / IDCODE` (`0x0BC12477`). *(Validado — Fase 2)*
-7. Limpar flags sticky (`DP ABORT`), energizar domínios de debug (`CTRL/STAT`), descobrir o `MEM-AP` (`AP IDR`) e executar *halt* controlado do `Core 0` (`0x01002927`) via `DHCSR`. *(Planejado — Fase 3)*
+7. Limpar flags sticky (`DP ABORT`), energizar domínios de debug (`CTRL/STAT`), descobrir o `MEM-AP` (`AP IDR`), validar leituras AHB e executar *halt*/*resume* controlado do `Core 0` (`0x01002927`) via `DHCSR`. *(Validado — Fase 3)*
 8. Congelar também o `Core 1` (`0x11002927`, ou mantê-lo em reset), verificar/inicializar a interface **SSI/QSPI/XIP** em modo read-only e configurar `CSW AddrInc = 0b01` (auto-incremento de `TAR`) no `MEM-AP`. *(Planejado — Fase 4A)*
 9. Ler a região da flash (`0x10000000`–`0x10200000`) em janelas de 1 KB / blocos via SRAM compartilhada sob política *Safe-Read*; a cada 64 KB um hash intermediário é calculado e enviado ao host. *(Planejado — Fases 4A e 5A)*
 10. Ao final, o host valida o SHA-256 completo contra dump de referência (`picotool`) e os checksums intermediários *(Fase 5A)*; na sequência evolutiva *(Fase 5B)*, registra o log JSON da sessão, executa replay offline e gera o relatório PDF.
@@ -285,9 +295,9 @@ Além da política *Safe-Read*, a ferramenta prevê os seguintes mecanismos de p
 
 Responsável por clocks, GPIOs, temporização básica e estado inicial seguro da placa.
 
-### 11.2 Módulo de Transporte USB (`src/transport/usb_transport.c`) *(Validado; framing binário na Fase 5)*
+### 11.2 Módulo de Transporte USB (`src/transport/usb_transport.c`) *(Validado — Fases 1–3; framing binário na Fase 5)*
 
-Responsável por inicialização da stack TinyUSB, enumeração USB CDC, atendimento periódico da pilha USB, recepção de comandos do host e envio de telemetria/respostas estruturadas (exclusivo no Core 0).
+Responsável por inicialização da stack TinyUSB, enumeração USB CDC, atendimento periódico da pilha USB, recepção de comandos do host e envio de telemetria/respostas estruturadas (exclusivo no Core 0). Na **Fase 3 (`v0.3-fase3`)**, `transport_send_event()` recebeu laço de envio parcial controlado por `make_timeout_time_ms(100)`, `tud_cdc_write_flush()` e bombeamento de `transport_usb_task()`, eliminando truncamento de mensagens em rajada (como `DBG:HALT ...` + `DBG:HALT_OK`).
 
 ### 11.3 Módulo de Controle do Alvo (`src/target/target_ctrl.c`) *(Validado)*
 
@@ -319,17 +329,17 @@ Implementado integralmente em **Assembly ARM Cortex-M0+ puro**, acessando os GPI
 - **Amostragem pré-borda em `readbit()`:** como o alvo atualiza `SWDIO` na borda de subida de `SWCLK` (ARM ADIv5 §B4.3), a leitura de `SIO_GPIO_IN` ocorre no **final da fase `LOW`**, imediatamente **antes** da borda de subida (alinhada à referência CMSIS-DAP `SW_DP.c`).
 - **Ordem dos turnarounds validada no PulseView @ 12 MHz:** `turnaround_host_to_target` executa `OE_CLR` antes do pulso de clock (liberando a linha imediatamente para o alvo); `turnaround_target_to_host` executa `OE_SET` após o pulso de clock (evitando contenção no barramento).
 
-### 11.7 Módulo de Protocolo SWD / DAP (`src/swd/swd_proto.c`) *(SWD v2 validado; DAP na Fase 3)*
+### 11.7 Módulo de Protocolo SWD / DAP (`src/swd/swd_proto.c`) *(Validado — Fases 2 e 3)*
 
-Responsável por cabeçalhos SWD, paridade par, leitura de ACK, `swd_wake_dormant()`, `swd_write_targetsel()`, `swd_read_idcode()` (validados na Fase 2) e, na Fase 3, por retorno tipado de status (`SWD_OK`, `SWD_WAIT`, `SWD_FAULT`, `SWD_PARITY_ERR`, `SWD_PROTO_ERR`), retry local de `ACK=WAIT` (`S101`), ciclos *idle* pós-escrita, operações `DP ABORT` / `CTRL/STAT` / `SELECT` / `RDBUFF`, acesso ao `MEM-AP` e registradores de debug (`DHCSR`).
+Responsável por cabeçalhos SWD, paridade par, leitura de ACK, `swd_wake_dormant()`, `swd_write_targetsel()`, `swd_read_idcode()` (validados na Fase 2) e, validados na **Fase 3 (`v0.3-fase3`)**, por retorno tipado `swd_status_t` (`SWD_OK`, `SWD_WAIT`, `SWD_FAULT`, `SWD_PARITY_ERR`, `SWD_PROTO_ERR`), retry local de `ACK=WAIT` (`SWD_MAX_WAIT_RETRIES = 8`), **8 ciclos *idle* (`writebit(0)`)** pós-escrita em `swd_write()`, energização do DAP (`swd_dp_power_up()` com `DP ABORT`/`CTRL/STAT`/`SELECT`), descoberta e init do `MEM-AP` (`swd_ap_read_idr()`, `swd_mem_init()` com `RDBUFF`) e acesso AHB de 32 bits (`swd_mem_read32()`, `swd_mem_write32()`) usado no `Halt`/`Resume` via `DHCSR`.
 
 ### 11.8 Módulo de Aquisição *(Planejado — Fase 4A)*
 
 Responsável por configurar endereço inicial e final e ler dados da flash em blocos utilizando obrigatoriamente **auto-incremento de `TAR` (`CSW AddrInc = 0b01`)** — reescrevendo `TAR` a cada fronteira de **1 KB** conforme ARM ADIv5 — e leituras em *pipeline* via `DRW` fechadas com `DP RDBUFF` ao final de cada bloco. A cada 64 KB extraídos, aciona o cálculo do checksum intermediário e envia o resultado ao host.
 
-### 11.9 Módulo de Transporte Host e Validação (`tools/`) *(Parcial — `teste_run_dolos.py` e `dolos_host.py` ativos; `recv_dump.py` e `verify_dump.py` reservados)*
+### 11.9 Módulo de Transporte Host e Validação (`tools/`) *(Parcial — `teste_run_dolos.py` e `dolos_host.py` validados na Fase 3; `recv_dump.py` e `verify_dump.py` reservados para a Fase 5)*
 
-Responsável por recepção no host, reconstrução do dump, cálculo de SHA-256 completo, validação dos checksums intermediários, logging e geração do relatório final.
+`tools/teste_run_dolos.py` valida o controle isolado do pino `RUN` (`GP14`), e `tools/dolos_host.py` (`timeout=10` s na porta `/dev/ttyACM*`) dispara a sessão completa e valida a telemetria até `DBG:RESUME_OK`. `recv_dump.py` e `verify_dump.py` (reconstrução do dump, SHA-256 completo e checksums intermediários) permanecem reservados para a Fase 5.
 
 ### 11.10 Módulo de Política de Erros (LUT) *(Planejado — Fase 4)*
 
@@ -359,16 +369,16 @@ static const error_policy_t error_table[] = {
 >
 > O software Python host mantém uma FSM espelhada que acompanha em tempo real o estado da sonda via mensagens de status recebidas pelo USB CDC. O host detecta travamento se nenhuma transição de estado for recebida dentro de um timeout configurável — antes mesmo de o watchdog da sonda disparar. O módulo também mede e registra a duração de cada fase, permitindo análise de desempenho sessão a sessão.
 
-### 11.12 Módulo de Controle Multicore (`src/core1/core1_tasks.c` — Domínio SWD) *(Base validada na Fase 2; buffers SRAM na Fase 4)*
+### 11.12 Módulo de Controle Multicore (`src/core1/core1_tasks.c` — Domínio SWD) *(Validado até a Fase 3; buffers SRAM na Fase 4)*
 
-> **NOVO — Módulo consolidado na Rev. 5 · Atualizado na Rev. 6**
+> **NOVO — Módulo consolidado na Rev. 5 · Atualizado nas Rev. 6 e 7**
 >
 > Responsável por todo o código executado no Core 1. O módulo é dividido em duas camadas com linguagens distintas:
 >
 > - **Camada Física (Módulo 11.6):** implementada em Assembly ARM puro. Controla `writebit`, `readbit`, `turnaround_*` e `line_reset` via SIO com determinismo de 1 ciclo. Nenhuma instrução desta camada passa pelo barramento APB.
-> - **Camada de Protocolo (Módulo 11.7):** implementada em C bare-metal, sem SDK/TinyUSB no caminho crítico. Constrói as transações SWD v2 em cima da camada física: headers, paridade, ACK, *Dormant Wake*, `TARGETSEL`, leitura de `IDCODE`, acesso a registradores DP/AP e navegação DAP.
+> - **Camada de Protocolo (Módulo 11.7):** implementada em C bare-metal, sem SDK/TinyUSB no caminho crítico. Constrói as transações SWD v2 em cima da camada física: headers, paridade, ACK, *Dormant Wake*, `TARGETSEL`, leitura de `IDCODE`, acesso a registradores DP/AP e leitura/escrita AHB.
 >
-> Na **Fase 2**, a FIFO de hardware opera com opcodes síncronos (`CMD_CORE1_PING`, `CMD_CORE1_ENTER_SWD`, `CMD_CORE1_READ_IDCODE`). Na **Fase 4**, após cada bloco extraído, o Core 1 enviará um ponteiro de buffer em SRAM compartilhada via FIFO para o Core 0; se a FIFO estiver cheia, o módulo emitirá `M004` (Overflow de buffer, Fatal) e acionará `ACTION_FATAL_HALT` via LUT, sem bloquear em spin-lock aguardando o Core 0.
+> Até a **Fase 3 (`v0.3-fase3`)**, a FIFO de hardware opera com opcodes síncronos (`CMD_CORE1_PING`, `CMD_CORE1_ENTER_SWD`, `CMD_CORE1_READ_IDCODE`, `CMD_CORE1_DP_POWER_UP`, `CMD_CORE1_MEM_INIT`, `CMD_CORE1_MEM_READ32` e `CMD_CORE1_MEM_WRITE32`), respeitando o contrato simétrico de 2 palavras nas leituras/sondas. Na **Fase 4**, após cada bloco extraído, o Core 1 enviará um ponteiro de buffer em SRAM compartilhada via FIFO para o Core 0; se a FIFO estiver cheia, o módulo emitirá `M004` (Overflow de buffer, Fatal) e acionará `ACTION_FATAL_HALT` via LUT, sem bloquear em spin-lock aguardando o Core 0.
 
 ### 11.13 Módulo de Buffer Circular de Logs (Core 0) *(Planejado — Fase 4)*
 
@@ -378,11 +388,11 @@ static const error_policy_t error_table[] = {
 
 ## 12. Máquina de Estados do Sistema
 
-### 12.1 Estados Implementados no Firmware Atual (Fase 2 — `src/core0/core0_tasks.c`)
+### 12.1 Estados Implementados no Firmware Atual (Fase 3 — `src/core0/core0_tasks.c`)
 
-Os estados ativos na tag `v0.2-fase2` são: `BOOT`, `PLATFORM_INIT` (inclui check de vida do Core 1 e `lcd_init()`), `IDLE`, `TARGET_HOLD_RESET` (pulso de `10 ms LOW` + `1 ms HIGH` no `GP14`), `ENTER_SWD`, `READ_IDCODE` (retém `IDCODE OK` no LCD por 5 s mantendo USB vivo), `ERROR` e `WATCHDOG_RESET`.
+Os **11 estados** ativos na tag `v0.3-fase3` são: `BOOT`, `PLATFORM_INIT` (inclui check de vida do Core 1 e `lcd_init()`), `IDLE`, `TARGET_HOLD_RESET` (pulso de `10 ms LOW` + `1 ms HIGH` no `GP14`), `ENTER_SWD`, `READ_IDCODE`, `DP_POWER_UP`, `MEM_PROBE`, `HALT_CORE` (retém `CORE0 HALTED` / `DH: 0x03030003` no LCD por 5 s mantendo USB vivo antes de executar o *resume*), `ERROR` e `WATCHDOG_RESET`.
 
-### 12.2 Estados Completos Planejados do Sistema (Fases 3–5)
+### 12.2 Estados Completos Planejados do Sistema (Fases 4–5)
 
 `ST_BOOT`, `ST_PLATFORM_INIT`, `ST_TARGET_HOLD_RESET`, `ST_SWD_LINE_RESET`, `ST_ENTER_SWD_MODE`, `ST_TARGET_SELECT`, `ST_HANDSHAKE`, `ST_HALT_CORE`, `ST_PREPARE_QSPI`, `ST_CONFIGURE_DAP`, `ST_EXTRACT`, `ST_FINALIZE`, `ST_DONE`, `ST_ABORT`, `ST_WATCHDOG_RESET` e `ST_ERROR`. Em cada transição de estado, o módulo de display LCD já integrado (Seção 19) atualizará a tela com o código `I-xxx` correspondente. `ST_WATCHDOG_RESET` é distinguível de `ST_ERROR` por flag em RAM persistente.
 
@@ -400,13 +410,13 @@ A política de *Safe-Read* estabelece que a ferramenta não deve executar rotina
 
 Verificação visual das formas de onda no PulseView @ 12 MHz, medição de timing, confirmação de turnaround (`OE_CLR`/`OE_SET`), amostragem pré-borda e estabilidade do clock.
 
-### 14.2 Testes de Protocolo *(SWD v2 e `IDCODE` validados — Fase 2; ACK/DP/AP na Fase 3)*
+### 14.2 Testes de Protocolo *(Validado — Fases 2 e 3)*
 
-Envio da sequência `Dormant Wake` + `TARGETSEL` (`0x01002927`), leitura consistente do `IDCODE` esperado (`0x0BC12477`) e tratamento determinístico de erros de `ACK` (`WAIT`, `FAULT`, paridade e inválido).
+Envio da sequência `Dormant Wake` + `TARGETSEL` (`0x01002927`), leitura consistente do `IDCODE` esperado (`0x0BC12477`), retorno tipado `swd_status_t` com tratamento determinístico de erros de `ACK` (`WAIT`, `FAULT`, paridade e inválido), energização do DAP (`CTRL/STAT = 0xF0000000`), leitura de `AP IDR` (`0x04770031`) e leituras AHB (`CPUID = 0x410CC601`, BootROM `0x0301754D`).
 
-### 14.3 Testes de Controle do Alvo *(Reset validado — Fase 2; halt na Fase 3)*
+### 14.3 Testes de Controle do Alvo *(Parcial — reset na Fase 2; halt/resume do Core 0 validado na Fase 3; Core 1 na Fase 4A)*
 
-Confirmação do pulso de reset via `GP14` (`tools/teste_run_dolos.py`) e confirmação de *halt* bem-sucedido via `DHCSR` (`S_HALT = 1`).
+Confirmação do pulso de reset via `GP14` (`tools/teste_run_dolos.py`), confirmação de *halt* via `DHCSR` (`0x03030003`, `S_HALT = 1`) com congelamento visual do LED do alvo por 5 s e confirmação de *resume* limpo (`0x01040000`, `S_HALT = 0`).
 
 ### 14.4 Testes de Preparação QSPI *(Planejado — Fase 4)*
 
@@ -450,7 +460,7 @@ Verificar que comandos enviados sem o token de sessão correto são rejeitados c
 
 ### 15.1 Correção Funcional
 
-Verificar se a ferramenta conecta corretamente ao alvo, lê o `IDCODE` esperado *(já comprovado na Fase 2)*, prepara a flash externa, extrai os 2 MB completos e entrega o dump íntegro no host com todos os checksums intermediários validados.
+Verificar se a ferramenta conecta corretamente ao alvo, lê o `IDCODE` esperado *(Fase 2)*, energiza o DAP, lê AHB e controla o `Core 0` via `DHCSR` *(Fase 3)*, prepara a flash externa, extrai os 2 MB completos e entrega o dump íntegro no host com todos os checksums intermediários validados *(Fases 4–5)*.
 
 ### 15.2 Desempenho
 
@@ -475,8 +485,8 @@ Roadmap alinhado ao `README.md` do repositório (`StheffannyNAlves/swd-forensic-
 | **Fase 0** | Baseline bare-metal no RP2040: boot manual, árvore de clocks/PLL, GPIO via SIO e UART via MMIO direto | Concluída | `Uart-baremetal-rp2040` |
 | **Fase 1** | Fundação e hardware: setup na protoboard 1660, build CMake + Ninja + Pico SDK + TinyUSB, FSM base, controle de `RUN` (`GP14`), USB CDC e CI | Concluída | Tag `v0.1-fase1` |
 | **Fase 2** | Núcleo SWD v2: camada física em Assembly ARM (SIO), `Dormant Wake` + `TARGETSEL`, separação multicore base (Core 1 SWD / Core 0 I/O via FIFO), validação no PulseView @ 12 MHz, leitura repetível de `IDCODE` (`0x0BC12477`) e display LCD 16×2 I²C via `HW-209` | Concluída (26/12/2026) | Tag `v0.2-fase2` |
-| **Fase 3** | Navegação DAP e controle do alvo: `swd_status_t` + retry local `S101`, `DP ABORT`, energização via `CTRL/STAT`, descoberta e leitura `MEM-AP` e *halt* controlado do `Core 0` via `DHCSR` | Planejada | Próxima etapa |
-| **Fase 4A** | **Núcleo Forense na Sonda:** congelamento dual-core do alvo (`Core 0 + Core 1`), inicialização **SSI/XIP**, leitura sequencial de 2 MB com **`TAR` auto-incremento (`CSW AddrInc`)**, política *Safe-Read* e **LUT incremental** (códigos ativos + fallback determinístico + testes unitários) | Planejada | Núcleo MVP |
+| **Fase 3** | Navegação DAP e controle do `Core 0`: `swd_status_t` + retry `ACK=WAIT` + 8 ciclos *idle*, `DP ABORT` (`0x0000001E`), energização `CTRL/STAT = 0xF0000000`, descoberta `MEM-AP` (`IDR = 0x04770031`, `CSW = 0x23000002`), leitura AHB (`CPUID = 0x410CC601`, BootROM `0x0301754D`) e *halt*/*resume* do `Core 0` via `DHCSR` (`0x03030003 → 0x01040000`) | Concluída (29/12/2026) | Tag `v0.3-fase3` |
+| **Fase 4A** | **Núcleo Forense na Sonda:** congelamento dual-core do alvo (`Core 0 + Core 1`), inicialização **SSI/XIP**, leitura sequencial de 2 MB com **`TAR` auto-incremento (`CSW AddrInc`)**, política *Safe-Read* e **LUT incremental** (códigos ativos + fallback determinístico + testes unitários) | Planejada | Próxima etapa (Núcleo MVP) |
 | **Fase 4B** | **Robustez Operacional na Sonda:** buffer circular de logs no Core 0, handshake de sessão USB com token e ativação do Watchdog físico (`F003`) | Planejada | Endurecimento |
 | **Fase 5A** | **Validação Forense Essencial:** host Python (`recv_dump.py`, `verify_dump.py`), validação **SHA-256 completo contra `picotool`**, checksums incrementais (64 KB) e caracterização de borda no osciloscópio **Hantek 6022BL** (100 / 500 kHz / 1 MHz) para a meta `< 60 s` | Planejada | Núcleo MVP |
 | **Fase 5B** | **Auditoria Avançada e Polimento:** FSM espelhada no host, log JSON com replay offline, relatório PDF automatizado e testes de estresse (50×) | Planejada | Polimento |
@@ -491,9 +501,9 @@ Código-fonte limpo e comentado, build via CMake + Ninja, CI (`arm-none-eabi-gcc
 
 Gerado automaticamente pelo software, contendo início e fim do dump em hexadecimal, hash SHA-256 completo, checksums SHA-256 intermediários por bloco de 64 KB com localização de eventuais corrupções, logs da sessão de extração com timestamp de cada evento, sequência de estados percorridos e ações tomadas pela política de erros.
 
-### 17.3 Evidência de Validação *(Fase 2 entregue; dump na Fase 5)*
+### 17.3 Evidência de Validação *(Fases 2 e 3 entregues; dump na Fase 5)*
 
-Na Fase 2: 6 capturas curadas do PulseView @ 12 MHz (`docs/assets/phase2/`) e log completo em `docs/dolos_swd_debug_logphase2.md`. Na Fase 5: comparação do SHA-256 obtido pela ferramenta com o SHA-256 de um dump de referência feito via `picotool` oficial, acompanhada de relatório de replay de sessão validando a reprodutibilidade da aquisição.
+Na **Fase 2 (`v0.2-fase2`)**: 6 capturas curadas do PulseView @ 12 MHz (`docs/assets/phase2/`) e log completo em `docs/dolos_swd_debug_logphase2.md`. Na **Fase 3 (`v0.3-fase3`)**: log técnico em `docs/dolos_swd_debug_logphase3.md` com saída validada em bancada via `tools/dolos_host.py` (`CTRL_STAT = 0xF0000000`, `AP IDR = 0x04770031`, `CPUID = 0x410CC601`, `BootROM = 0x0301754D`, `DHCSR = 0x03030003 → 0x01040000`) e correções de IPC/USB CDC; as capturas PulseView para `docs/assets/phase3/` estão em preparação com janela estendida (`5 M samples @ 12 MHz` / `≥ 400 ms`) para cobrir a latência do LCD I²C entre os estados. Na **Fase 5**: comparação do SHA-256 obtido pela ferramenta com o SHA-256 de um dump de referência feito via `picotool` oficial, acompanhada de relatório de replay de sessão.
 
 ## 18. Watchdog — Decisões de Implementação
 
@@ -511,15 +521,15 @@ Acesso aos registradores do watchdog do alvo via SWD para forçar um reset progr
 >
 > O módulo de FSM espelhada no host detecta travamento da sonda quando nenhuma transição de estado é recebida dentro de um timeout configurável. Isso permite que o operador seja alertado e tome ação antes mesmo de o watchdog físico disparar, reduzindo o tempo de inatividade em sessões longas e fornecendo um ponto de diagnóstico adicional no log.
 
-## 19. Display de Status — Implementação Validada (Fase 2)
+## 19. Display de Status — Implementação Validada (Fases 2 e 3)
 
-O display LCD 16×2 com mochila I²C **`PCF8574T`** (endereço `0x27`, jumpers `A0/A1/A2` abertos) encontra-se **integrado e validado em bancada** na tag `v0.2-fase2`.
+O display LCD 16×2 com mochila I²C **`PCF8574T`** (endereço `0x27`, jumpers `A0/A1/A2` abertos) encontra-se **integrado e validado em bancada** desde a Fase 2 e atualizado para os novos estados na tag `v0.3-fase3`.
 
 - **Barramento:** `i2c0` @ `100 kHz`, `SDA = GP4` (pino 6), `SCL = GP5` (pino 7).
 - **Proteção de nível lógico (`3,3 V ↔ 5 V`):** módulo bidirecional **`HW-209`** (8 canais MOSFET BSS138, sem pino `OE`) isolando os GPIOs de `3,3 V` da sonda contra os pull-ups de `5 V` da mochila `PCF8574T` (`VCCA ← 3V3(OUT)`, `VCCB ← VBUS 5 V`, `A0 ↔ B0` para `SDA`, `A1 ↔ B1` para `SCL`).
-- **Isolamento temporal:** as chamadas I²C (`src/display/lcd.c`) são síncronas no **Core 0**, o que não introduz latência nem jitter no barramento SWD (confinado ao **Core 1**).
+- **Isolamento temporal:** as chamadas I²C (`src/display/lcd.c`) são síncronas no **Core 0**, o que não introduz latência nem jitter no barramento SWD (confinado ao **Core 1**), embora adicionem ~47 ms entre estados consecutivos da FSM na linha do tempo global.
 
-**Estados atualmente exibidos no display (`src/core0/core0_tasks.c`):**
+**Estados atualmente exibidos no display (`src/core0/core0_tasks.c` — `v0.3-fase3`):**
 
 | Etapa | Linha 1 (16 chars) | Linha 2 (16 chars) |
 | :--- | :--- | :--- |
@@ -528,7 +538,11 @@ O display LCD 16×2 com mochila I²C **`PCF8574T`** (endereço `0x27`, jumpers `
 | Reset do alvo | `[ TARGET RST ]` | `ASSERTING LOW...` |
 | Entrada SWD v2 | `[ LINK CONFIG ]` | `TX: SWDv2 WAKE` |
 | Leitura de `DPIDR` | `DPIDR READ` | `REQ CORE ID...` |
-| Sucesso (hold 5 s) | `IDCODE OK` | `ID: 0x0BC12477` |
+| `IDCODE` validado | `IDCODE OK` | `ID: 0x0BC12477` |
+| Energização do DAP | `DAP POWER UP` | `REQ CTRL/STAT...` |
+| Sonda `MEM-AP` / AHB | `MEM-AP PROBE` | `READ IDR/CPUID..` |
+| Solicitação de *halt* | `HALTING CORE0` | `WR DHCSR...` |
+| Core 0 parado (hold 5 s) | `CORE0 HALTED` | `DH: 0x03030003` |
 
 Na Fase 4, o display será estendido para exibir automaticamente os códigos `I-xxx` e o último código de erro emitido pela LUT.
 
@@ -719,7 +733,7 @@ O relatório PDF gerado ao final da sessão deve incluir um resumo da sessão re
 
 ## 23. Considerações Finais
 
-Esta revisão consolida a maturidade técnica construída ao longo das revisões anteriores e incorpora o primeiro grande marco validado em bancada real (`v0.2-fase2`, 26/12/2026): a separação dual-core (`Core 1` SWD / `Core 0` I/O), a camada física em Assembly ARM via SIO com amostragem pré-borda (~104 kHz), o protocolo SWD v2 multidrop (`Dormant Wake` + `TARGETSEL`), a leitura repetível do `DPIDR/IDCODE` (`0x0BC12477`) e o display LCD 16×2 I²C protegido pelo conversor `HW-209`.
+Esta revisão consolida a maturidade técnica construída ao longo das revisões anteriores e incorpora os marcos validados em bancada real até o encerramento da **Fase 3 (`v0.3-fase3`, 29/12/2026)**: a separação dual-core (`Core 1` SWD / `Core 0` I/O), a camada física em Assembly ARM via SIO com amostragem pré-borda (~104 kHz), o protocolo SWD v2 multidrop (`Dormant Wake` + `TARGETSEL`), a leitura repetível do `DPIDR/IDCODE` (`0x0BC12477`), a energização do DAP (`CTRL/STAT = 0xF0000000`), a descoberta do `MEM-AP` (`IDR = 0x04770031`), leituras AHB (`CPUID = 0x410CC601`, `BootROM = 0x0301754D`), o controle de execução do `Core 0` via `DHCSR` (`0x03030003 → 0x01040000`), as correções de deadlock na FIFO e dreno TX USB CDC (`100 ms`), além do display LCD 16×2 I²C protegido pelo conversor `HW-209`.
 
 A protoboard de 1660 pontos não é um ambiente de produção e nunca foi tratada como tal. Passar clock SWD em frequências mais altas (`≥ 500 kHz`, exigidas junto ao auto-incremento de `TAR` para atingir a meta `< 60 s` em 2 MB frente ao piso de ~232 s a 104 kHz) num mar de jumpers implica capacitância parasita, degradação de borda e jitter — fatos a serem medidos sistematicamente via osciloscópio Hantek 6022BL (Seção 14.11), não escondidos. Essa documentação honesta não é um disclaimer de produto ruim; é a demonstração de que o engenheiro entende o que acontece no silício abaixo do código. O roadmap para PCB dedicada com impedância controlada é a consequência natural dessa análise, não uma aspiração vaga.
 
@@ -727,4 +741,4 @@ A arquitetura multicore já provou na prática o problema fundamental que qualqu
 
 O buffer circular de logs no Core 0 e a LUT incremental e estritamente determinística (sem heurísticas no fallback) fecharão o argumento de robustez nas Fases 4A/4B e 5A/5B: a sonda não confiará no sistema operacional do host para estar disponível no momento certo. Se o buffer estourar, a escolha de abortar (`ACTION_ABORT`) em vez de descartar logs silenciosamente — e de travar (`ACTION_FATAL_HALT`) diante de qualquer código não mapeado — mantém a cadeia de custódia auditável e livre de estados silenciosos.
 
-Com a Fase 2 validada em hardware, o Dolos sustenta de forma rastreável o caminho para suas três dimensões de segurança: a integridade do que coleta (*Safe-Read*, SHA-256 completo e incremental), a integridade de sua própria operação (watchdog, handshake de sessão, multicore com domínios isolados, política de erros centralizada por LUT) e a rastreabilidade do processo de coleta (log estruturado, FSM espelhada, buffer circular, replay de sessão). Cada decisão tem uma justificativa de engenharia — e cada entrega só é marcada como concluída com evidência reproduzível em bancada.
+Com as **Fases 2 e 3 validadas em hardware**, o Dolos passa da camada física à manipulação direta de memória e execução no alvo, preparando o caminho rastreável para a **Fase 4A** (Core 1 + SSI/XIP + extração Flash QSPI) e sustentando suas três dimensões de segurança: a integridade do que coleta (*Safe-Read*, SHA-256 completo e incremental), a integridade de sua própria operação (watchdog, handshake de sessão, multicore com domínios isolados, política de erros centralizada por LUT) e a rastreabilidade do processo de coleta (log estruturado, FSM espelhada, buffer circular, replay de sessão). Cada decisão tem uma justificativa de engenharia — e cada entrega só é marcada como concluída com evidência reproduzível em bancada.
