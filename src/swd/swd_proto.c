@@ -213,3 +213,49 @@ swd_status_t swd_dp_power_up(uint32_t *out_ctrl_stat) {
 
     return SWD_WAIT;
 }
+swd_status_t swd_ap_read_idr(uint32_t *out_idr) {
+    if (out_idr == NULL) {
+        return SWD_PROTO_ERR;
+    }
+
+    swd_status_t st = swd_write(0, DP_REG_SELECT, 0x000000F0U);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t dummy = 0;
+    st = swd_read(1, AP_REG_IDR, &dummy);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    return swd_read(0, DP_REG_RDBUFF, out_idr);
+}
+
+swd_status_t swd_mem_init(void) {
+    swd_status_t st = swd_write(0, DP_REG_SELECT, 0x00000000U);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    return swd_write(1, AP_REG_CSW, 0x23000002U);
+}
+
+swd_status_t swd_mem_read32(uint32_t addr, uint32_t *out_val) {
+    if (out_val == NULL) {
+        return SWD_PROTO_ERR;
+    }
+
+    swd_status_t st = swd_write(1, AP_REG_TAR, addr);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t dummy = 0;
+    st = swd_read(1, AP_REG_DRW, &dummy);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    return swd_read(0, DP_REG_RDBUFF, out_val);
+}

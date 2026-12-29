@@ -26,6 +26,7 @@ typedef enum {
     ENTER_SWD,
     READ_IDCODE,
     DP_POWER_UP,
+    MEM_PROBE,
     IDLE,
     ERROR,
     WATCHDOG_RESET
@@ -182,8 +183,58 @@ void fsm_run() {
             current_state = ERROR;
         } else {
             transport_send_event((const uint8_t *)"DBG:DP_PWR_OK\r\n", 15);
-            snprintf(id_str, sizeof(id_str), "CS: 0x%08X", (unsigned int)ctrl_stat);
-            lcd_set_state("DAP READY");
+            current_state = MEM_PROBE;
+        }
+        break;
+    }
+
+    case MEM_PROBE: {
+        lcd_set_state("MEM-AP PROBE");
+        lcd_set_error("READ IDR/CPUID..");
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_INIT);
+        uint32_t st_idr = multicore_fifo_pop_blocking();
+        uint32_t ap_idr = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:AP_IDR st=%u IDR=0x%08X\r\n", (unsigned int)st_idr,
+                 (unsigned int)ap_idr);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_idr != SWD_OK) {
+            transport_send_event((const uint8_t *)"DBG:MEM_FAIL\r\n", 14);
+            lcd_set_state("MEM-AP FAULT");
+            lcd_set_error("IDR/CSW FAIL");
+            current_state = ERROR;
+            break;
+        }
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_READ32);
+        multicore_fifo_push_blocking(0xE000ED00U);
+        uint32_t st_cpu = multicore_fifo_pop_blocking();
+        uint32_t cpuid = multicore_fifo_pop_blocking();
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_READ32);
+        multicore_fifo_push_blocking(0x00000010U);
+        uint32_t st_rom = multicore_fifo_pop_blocking();
+        uint32_t rom_magic = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:CPUID st=%u VAL=0x%08X\r\n", (unsigned int)st_cpu,
+                 (unsigned int)cpuid);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        snprintf(msg, sizeof(msg), "DBG:BOOTROM st=%u VAL=0x%08X\r\n", (unsigned int)st_rom,
+                 (unsigned int)rom_magic);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_cpu != SWD_OK || st_rom != SWD_OK) {
+            transport_send_event((const uint8_t *)"DBG:MEM_FAIL\r\n", 14);
+            lcd_set_state("MEM READ FAULT");
+            lcd_set_error("AHB ACCESS ERR");
+            current_state = ERROR;
+        } else {
+            transport_send_event((const uint8_t *)"DBG:MEM_OK\r\n", 12);
+            snprintf(id_str, sizeof(id_str), "CPU: 0x%08X", (unsigned int)cpuid);
+            lcd_set_state("MEM-AP OK");
             lcd_set_error(id_str);
             for (int i = 0; i < IDCODE_DISPLAY_HOLD_MS; i += 10) {
                 transport_usb_task();

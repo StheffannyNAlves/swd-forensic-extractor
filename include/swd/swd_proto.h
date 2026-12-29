@@ -15,6 +15,10 @@ extern "C" {
 #define DP_REG_CTRL_STAT 0x04
 #define DP_REG_SELECT 0x08
 #define DP_REG_RDBUFF 0x0C
+#define AP_REG_CSW 0x00
+#define AP_REG_TAR 0x04
+#define AP_REG_DRW 0x0C
+#define AP_REG_IDR 0x0C
 
 typedef enum { SWD_OK = 0, SWD_WAIT, SWD_FAULT, SWD_PARITY_ERR, SWD_PROTO_ERR } swd_status_t;
 
@@ -24,6 +28,10 @@ void swd_write_targetsel(uint32_t target_id);
 swd_status_t swd_dp_power_up(uint32_t *out_ctrl_stat);
 swd_status_t swd_read(uint8_t apndp, uint8_t addr, uint32_t *out_data);
 swd_status_t swd_write(uint8_t apndp, uint8_t addr, uint32_t data_to_write);
+swd_status_t swd_ap_read_idr(uint32_t *out_idr);
+swd_status_t swd_mem_init(void);
+swd_status_t swd_mem_read32(uint32_t addr, uint32_t *out_val);
+
 uint32_t swd_read_idcode(void);
 
 void swd_wake_dormant(void);

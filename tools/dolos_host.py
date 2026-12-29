@@ -35,12 +35,12 @@ try:
         response = raw_line.decode(errors="ignore").strip()
         print(f"[Sonda] -> {response}")
 
-        if "DBG:DP_PWR_OK" in response:
-          print("\nSUCESSO: SWD conectado e DAP energizado!")
+        if "DBG:MEM_OK" in response:
+          print("\nSUCESSO: MEM-AP descoberto e memória do alvo lida via AHB!")
           break
 
-        elif "DBG:IDCODE_FAIL" in response or "DBG:DP_PWR_FAIL" in response:
-          print("\nERRO: Falha na conexão SWD ou energização do DAP.")
+        elif "DBG:IDCODE_FAIL" in response or "DBG:DP_PWR_FAIL" in response or "DBG:MEM_FAIL" in response:
+          print("\nERRO: Falha na comunicação SWD/DAP/MEM-AP.")
           break
 
 except KeyboardInterrupt:
