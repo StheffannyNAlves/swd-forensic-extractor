@@ -8,3 +8,4 @@
 *.o
 *.a
 lib/pico-sdk
+tools/__pycache__

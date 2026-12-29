@@ -10,59 +10,40 @@ extern "C" {
 #define CORE0_INSTANCE_ID 0x01002927
 #define CORE1_INSTANCE_ID 0x11002927
 #define RESCUE_INSTANCE_ID 0xF1002927
+#define DP_REG_DPIDR 0x00
+#define DP_REG_ABORT 0x00
+#define DP_REG_CTRL_STAT 0x04
+#define DP_REG_SELECT 0x08
+#define DP_REG_RDBUFF 0x0C
+#define AP_REG_CSW 0x00
+#define AP_REG_TAR 0x04
+#define AP_REG_DRW 0x0C
+#define AP_REG_IDR 0x0C
+#define CORTEX_REG_DHCSR 0xE000EDF0U
+#define DHCSR_DBGKEY 0xA05F0000U
+#define DHCSR_C_DEBUGEN (1U << 0)
+#define DHCSR_C_HALT (1U << 1)
+#define DHCSR_S_HALT (1U << 17)
 
-/**
- * @brief Executes the full SWD v2 multidrop entry sequence.
- *
- * Flow: line_reset -> swd_wake_dormant -> line_reset -> TARGETSEL (0x01002927)
- * -> 2 idle cycles. Leaves the bus ready for the first DPIDR read.
- */
+typedef enum { SWD_OK = 0, SWD_WAIT, SWD_FAULT, SWD_PARITY_ERR, SWD_PROTO_ERR } swd_status_t;
+
 void swd_enter_swd_mode(void);
 
-/**
- * @brief Executes a blind TARGETSEL write for SWD v2 multidrop.
- *
- * @param target_id 32-bit target ID (RP2040 Core 0: 0x01002927).
- */
 void swd_write_targetsel(uint32_t target_id);
+swd_status_t swd_dp_power_up(uint32_t *out_ctrl_stat);
+swd_status_t swd_read(uint8_t apndp, uint8_t addr, uint32_t *out_data);
+swd_status_t swd_write(uint8_t apndp, uint8_t addr, uint32_t data_to_write);
+swd_status_t swd_ap_read_idr(uint32_t *out_idr);
+swd_status_t swd_mem_init(void);
+swd_status_t swd_mem_read32(uint32_t addr, uint32_t *out_val);
+swd_status_t swd_mem_write32(uint32_t addr, uint32_t val);
 
-/**
- * @brief Reads a 32-bit value from a specific DP/AP register.
- *
- * @param apndp Access Port (1) or Debug Port (0).
- * @param addr  Register byte offset (uses bits [3:2] for A2/A3).
- * @param rnw   Transfer direction: Read (1) or Write (0).
- * @return 32-bit data read from the target, or 0xFFFFFFFF on ACK/parity error.
- */
-uint32_t swd_read(uint8_t apndp, uint8_t addr, uint8_t rnw);
-
-/**
- * @brief Writes a 32-bit value to a specific DP/AP register.
- *
- * @param apndp         Access Port (1) or Debug Port (0).
- * @param a2            Address bit 2.
- * @param a3            Address bit 3.
- * @param data_to_write 32-bit data to transmit.
- * @return ACK response from the target (0b001 = OK).
- */
-uint8_t swd_write(uint8_t apndp, uint8_t a2, uint8_t a3, uint32_t data_to_write);
-
-/**
- * @brief Reads the target identification register (DPIDR / IDCODE).
- *
- * @return 32-bit IDCODE of the connected chip, or 0xFFFFFFFF on error.
- */
 uint32_t swd_read_idcode(void);
 
-/**
- * @brief Wakes the target DAP from Dormant state into SWD mode (ADIv5.2 §B5.3).
- *
- * Sequence: 8 HIGH -> 128-bit Selection Alert -> 4 LOW -> 0x1A LSB-first.
- */
 void swd_wake_dormant(void);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* SWD_PROTO_H */
+#endif

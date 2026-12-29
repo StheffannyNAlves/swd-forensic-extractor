@@ -14,4 +14,4 @@ dolos_fault_t app_read_idcode(uint32_t *idcode);
 }
 #endif
 
-#endif // APP_H
+#endif

@@ -1,4 +1,3 @@
-// Core 1: SWD execution loop (IPC via SIO hardware FIFO)
 #include "app/app.h"
 #include "opcodes/ipc_opcodes.h"
 #include "pico/multicore.h"
@@ -31,6 +30,41 @@ void core1_entry(void) {
         case CMD_CORE1_READ_IDCODE: {
             uint32_t idcode = swd_read_idcode();
             multicore_fifo_push_blocking(idcode);
+            break;
+        }
+
+        case CMD_CORE1_DP_POWER_UP: {
+            uint32_t ctrl_stat = 0;
+            swd_status_t st = swd_dp_power_up(&ctrl_stat);
+            multicore_fifo_push_blocking((uint32_t)st);
+            multicore_fifo_push_blocking(ctrl_stat);
+            break;
+        }
+
+        case CMD_CORE1_MEM_INIT: {
+            uint32_t idr = 0;
+            swd_status_t st = swd_ap_read_idr(&idr);
+            if (st == SWD_OK) {
+                st = swd_mem_init();
+            }
+            multicore_fifo_push_blocking((uint32_t)st);
+            multicore_fifo_push_blocking(idr);
+            break;
+        }
+        case CMD_CORE1_MEM_READ32: {
+            uint32_t addr = multicore_fifo_pop_blocking();
+            uint32_t val = 0;
+            swd_status_t st = swd_mem_read32(addr, &val);
+            multicore_fifo_push_blocking((uint32_t)st);
+            multicore_fifo_push_blocking(val);
+            break;
+        }
+
+        case CMD_CORE1_MEM_WRITE32: {
+            uint32_t addr = multicore_fifo_pop_blocking();
+            uint32_t val = multicore_fifo_pop_blocking();
+            swd_status_t st = swd_mem_write32(addr, val);
+            multicore_fifo_push_blocking((uint32_t)st);
             break;
         }
 

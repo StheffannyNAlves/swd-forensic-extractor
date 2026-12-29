@@ -1,4 +1,3 @@
-// Core 0 — FSM, target RUN control, LCD feedback, and USB transport
 #include "core0/core0_tasks.h"
 #include "app/app.h"
 #include "bsp/board.h"
@@ -18,23 +17,24 @@
 #include <stdio.h>
 #include <string.h>
 
-// Duration to keep IDCODE OK visible on the LCD before returning to IDLE
 #define IDCODE_DISPLAY_HOLD_MS 5000
 
-// Core 0 FSM states
 typedef enum {
     BOOT,
     PLATFORM_INIT,
     TARGET_HOLD_RESET,
     ENTER_SWD,
     READ_IDCODE,
+    DP_POWER_UP,
+    MEM_PROBE,
+    HALT_CORE,
     IDLE,
     ERROR,
     WATCHDOG_RESET
 } fsm_state;
 
 fsm_state current_state = BOOT;
-bool is_lcd_ready = false; // Ensures the I2C LCD is initialized only once
+bool is_lcd_ready = false;
 
 void fsm_run() {
     char msg[64] = {0};
@@ -69,7 +69,6 @@ void fsm_run() {
 
         target_ctrl_init();
 
-        // Initialize the I2C LCD once at boot
         if (!is_lcd_ready) {
             lcd_bus_init();
             lcd_init();
@@ -78,7 +77,7 @@ void fsm_run() {
             lcd_set_state("SWD PROBE v1.0");
             lcd_set_error("SYS: BOOTING...");
         }
-        // Initialize probe platform peripherals (LED, RUN pin, stdio)
+
         if (!platform_init()) {
             lcd_set_state("CRITICAL ERROR");
             lcd_set_error("PLATFORM FAIL");
@@ -86,7 +85,6 @@ void fsm_run() {
             break;
         }
 
-        // Non-blocking 1.5 s boot splash timer so USB stays responsive
         static absolute_time_t timeout = {0};
         if (to_us_since_boot(timeout) == 0) {
             timeout = make_timeout_time_ms(1500);
@@ -96,7 +94,6 @@ void fsm_run() {
             break;
         }
 
-        // Clear timer, release target RUN pin, and enter IDLE
         timeout = nil_time;
         target_reset_high();
         current_state = IDLE;
@@ -164,29 +161,164 @@ void fsm_run() {
             transport_send_event((const uint8_t *)"DBG:IDCODE_OK\r\n", 15);
             lcd_set_state("IDCODE OK");
             lcd_set_error(id_str);
-            // Keep result visible on the LCD while polling USB
-            for (int i = 0; i < IDCODE_DISPLAY_HOLD_MS; i += 10) {
-                transport_usb_task();
-                sleep_ms(10);
-            }
-            current_state = IDLE;
+            current_state = DP_POWER_UP;
         }
         break;
 
+    case DP_POWER_UP: {
+        lcd_set_state("DAP POWER UP");
+        lcd_set_error("REQ CTRL/STAT...");
+
+        multicore_fifo_push_blocking(CMD_CORE1_DP_POWER_UP);
+        uint32_t st = multicore_fifo_pop_blocking();
+        uint32_t ctrl_stat = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:DP_PWR st=%u CTRL_STAT=0x%08X\r\n", (unsigned int)st,
+                 (unsigned int)ctrl_stat);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st != SWD_OK) {
+            transport_send_event((const uint8_t *)"DBG:DP_PWR_FAIL\r\n", 17);
+            lcd_set_state("DAP PWR FAULT");
+            lcd_set_error("CTRL/STAT FAIL");
+            current_state = ERROR;
+        } else {
+            transport_send_event((const uint8_t *)"DBG:DP_PWR_OK\r\n", 15);
+            current_state = MEM_PROBE;
+        }
+        break;
+    }
+
+    case MEM_PROBE: {
+        lcd_set_state("MEM-AP PROBE");
+        lcd_set_error("READ IDR/CPUID..");
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_INIT);
+        uint32_t st_idr = multicore_fifo_pop_blocking();
+        uint32_t ap_idr = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:AP_IDR st=%u IDR=0x%08X\r\n", (unsigned int)st_idr,
+                 (unsigned int)ap_idr);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_idr != SWD_OK) {
+            transport_send_event((const uint8_t *)"DBG:MEM_FAIL\r\n", 14);
+            lcd_set_state("MEM-AP FAULT");
+            lcd_set_error("IDR/CSW FAIL");
+            current_state = ERROR;
+            break;
+        }
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_READ32);
+        multicore_fifo_push_blocking(0xE000ED00U);
+        uint32_t st_cpu = multicore_fifo_pop_blocking();
+        uint32_t cpuid = multicore_fifo_pop_blocking();
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_READ32);
+        multicore_fifo_push_blocking(0x00000010U);
+        uint32_t st_rom = multicore_fifo_pop_blocking();
+        uint32_t rom_magic = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:CPUID st=%u VAL=0x%08X\r\n", (unsigned int)st_cpu,
+                 (unsigned int)cpuid);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        snprintf(msg, sizeof(msg), "DBG:BOOTROM st=%u VAL=0x%08X\r\n", (unsigned int)st_rom,
+                 (unsigned int)rom_magic);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_cpu != SWD_OK || st_rom != SWD_OK) {
+            transport_send_event((const uint8_t *)"DBG:MEM_FAIL\r\n", 14);
+            lcd_set_state("MEM READ FAULT");
+            lcd_set_error("AHB ACCESS ERR");
+            current_state = ERROR;
+
+        } else {
+            transport_send_event((const uint8_t *)"DBG:MEM_OK\r\n", 12);
+            current_state = HALT_CORE;
+        }
+        break;
+    }
+
+    case HALT_CORE: {
+        lcd_set_state("HALTING CORE0");
+        lcd_set_error("WR DHCSR...");
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_WRITE32);
+        multicore_fifo_push_blocking(CORTEX_REG_DHCSR);
+        multicore_fifo_push_blocking(DHCSR_DBGKEY | DHCSR_C_DEBUGEN | DHCSR_C_HALT);
+        uint32_t st_wr = multicore_fifo_pop_blocking();
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_READ32);
+        multicore_fifo_push_blocking(CORTEX_REG_DHCSR);
+        uint32_t st_rd = multicore_fifo_pop_blocking();
+        uint32_t dhcsr = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:HALT st_w=%u st_r=%u DHCSR=0x%08X\r\n", (unsigned int)st_wr,
+                 (unsigned int)st_rd, (unsigned int)dhcsr);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_wr != SWD_OK || st_rd != SWD_OK || (dhcsr & DHCSR_S_HALT) == 0) {
+            transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
+            lcd_set_state("HALT FAULT");
+            lcd_set_error("S_HALT = 0");
+            current_state = ERROR;
+            break;
+        }
+
+        transport_send_event((const uint8_t *)"DBG:HALT_OK\r\n", 13);
+        snprintf(id_str, sizeof(id_str), "DH: 0x%08X", (unsigned int)dhcsr);
+        lcd_set_state("CORE0 HALTED");
+        lcd_set_error(id_str);
+
+        for (int i = 0; i < IDCODE_DISPLAY_HOLD_MS; i += 10) {
+            transport_usb_task();
+            sleep_ms(10);
+        }
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_WRITE32);
+        multicore_fifo_push_blocking(CORTEX_REG_DHCSR);
+        multicore_fifo_push_blocking(DHCSR_DBGKEY | DHCSR_C_DEBUGEN);
+        uint32_t st_res = multicore_fifo_pop_blocking();
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_WRITE32);
+        multicore_fifo_push_blocking(CORTEX_REG_DHCSR);
+        multicore_fifo_push_blocking(DHCSR_DBGKEY);
+        uint32_t st_clr = multicore_fifo_pop_blocking();
+
+        multicore_fifo_push_blocking(CMD_CORE1_MEM_READ32);
+        multicore_fifo_push_blocking(CORTEX_REG_DHCSR);
+        uint32_t st_res_rd = multicore_fifo_pop_blocking();
+        uint32_t dhcsr_res = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:RESUME st=%u/%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_res,
+                 (unsigned int)st_clr, (unsigned int)st_res_rd, (unsigned int)dhcsr_res);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_res != SWD_OK || st_clr != SWD_OK || st_res_rd != SWD_OK ||
+            (dhcsr_res & DHCSR_S_HALT) != 0) {
+            transport_send_event((const uint8_t *)"DBG:RESUME_FAIL\r\n", 17);
+            lcd_set_state("RESUME FAULT");
+            lcd_set_error("STILL HALTED");
+            current_state = ERROR;
+            break;
+        }
+
+        transport_send_event((const uint8_t *)"DBG:RESUME_OK\r\n", 15);
+        current_state = IDLE;
+        break;
+    }
     case ERROR:
         printf("Estado: ERROR\n");
 
-        // Display custom alert icon immediately
         lcd_set_state("\001 ERROR \001");
         lcd_set_error("BUS UNRESPONSIVE");
 
-        // Hold static alert for 3 s while keeping USB alive
         for (int i = 0; i < 3000; i += 10) {
             transport_usb_task();
             sleep_ms(10);
         }
 
-        // Blink top line every 500 ms until probe reset
         bool tela_acesa = true;
         while (1) {
             tela_acesa = !tela_acesa;
