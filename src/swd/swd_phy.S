@@ -108,12 +108,12 @@ turnaround_host_to_target:
 1:  SUBS r5, r5, #1
     BNE  1b
 
-    STR  r4, [r1, #0x14]
+    STR  r4, [r1, #0x84]
     MOVS r5, #SWD_HALF_PERIOD
 2:  SUBS r5, r5, #1
     BNE  2b
 
-    STR r4, [r1, #0x18]
+    STR r4, [r1, #0x14]
     POP  {r4, r5, pc}
     .ltorg
 
