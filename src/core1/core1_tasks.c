@@ -33,6 +33,14 @@ void core1_entry(void) {
             break;
         }
 
+        case CMD_CORE1_DP_POWER_UP: {
+            uint32_t ctrl_stat = 0;
+            swd_status_t st = swd_dp_power_up(&ctrl_stat);
+            multicore_fifo_push_blocking((uint32_t)st);
+            multicore_fifo_push_blocking(ctrl_stat);
+            break;
+        }
+
         default:
             multicore_fifo_push_blocking(RESP_CORE1_FAIL);
             break;

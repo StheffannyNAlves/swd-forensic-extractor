@@ -25,6 +25,7 @@ typedef enum {
     TARGET_HOLD_RESET,
     ENTER_SWD,
     READ_IDCODE,
+    DP_POWER_UP,
     IDLE,
     ERROR,
     WATCHDOG_RESET
@@ -158,6 +159,32 @@ void fsm_run() {
             transport_send_event((const uint8_t *)"DBG:IDCODE_OK\r\n", 15);
             lcd_set_state("IDCODE OK");
             lcd_set_error(id_str);
+            current_state = DP_POWER_UP;
+        }
+        break;
+
+    case DP_POWER_UP: {
+        lcd_set_state("DAP POWER UP");
+        lcd_set_error("REQ CTRL/STAT...");
+
+        multicore_fifo_push_blocking(CMD_CORE1_DP_POWER_UP);
+        uint32_t st = multicore_fifo_pop_blocking();
+        uint32_t ctrl_stat = multicore_fifo_pop_blocking();
+
+        snprintf(msg, sizeof(msg), "DBG:DP_PWR st=%u CTRL_STAT=0x%08X\r\n", (unsigned int)st,
+                 (unsigned int)ctrl_stat);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st != SWD_OK) {
+            transport_send_event((const uint8_t *)"DBG:DP_PWR_FAIL\r\n", 17);
+            lcd_set_state("DAP PWR FAULT");
+            lcd_set_error("CTRL/STAT FAIL");
+            current_state = ERROR;
+        } else {
+            transport_send_event((const uint8_t *)"DBG:DP_PWR_OK\r\n", 15);
+            snprintf(id_str, sizeof(id_str), "CS: 0x%08X", (unsigned int)ctrl_stat);
+            lcd_set_state("DAP READY");
+            lcd_set_error(id_str);
             for (int i = 0; i < IDCODE_DISPLAY_HOLD_MS; i += 10) {
                 transport_usb_task();
                 sleep_ms(10);
@@ -165,6 +192,7 @@ void fsm_run() {
             current_state = IDLE;
         }
         break;
+    }
 
     case ERROR:
         printf("Estado: ERROR\n");

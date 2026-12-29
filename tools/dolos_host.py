@@ -35,13 +35,13 @@ try:
         response = raw_line.decode(errors="ignore").strip()
         print(f"[Sonda] -> {response}")
 
-        if "DBG:IDCODE_OK" in response:
-            print("\n🎉 SUCESSO: SWD conectado e IDCODE lido corretamente!")
-            break
+        if "DBG:DP_PWR_OK" in response:
+          print("\nSUCESSO: SWD conectado e DAP energizado!")
+          break
 
-        elif "DBG:IDCODE_FAIL" in response:
-            print("\n❌ ERRO (S004): Falha na conexão SWD ou IDCODE incorreto.")
-            break
+        elif "DBG:IDCODE_FAIL" in response or "DBG:DP_PWR_FAIL" in response:
+          print("\nERRO: Falha na conexão SWD ou energização do DAP.")
+          break
 
 except KeyboardInterrupt:
     print("\nComunicação encerrada pelo usuário.")

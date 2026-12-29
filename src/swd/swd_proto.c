@@ -1,7 +1,10 @@
 #define SWD_PROTO_C
 #include "swd/swd_proto.h"
 #include "swd/swd_phy.h"
+#include <stddef.h>
 #include <stdint.h>
+
+#define SWD_MAX_WAIT_RETRIES 8
 
 void swd_enter_swd_mode(void) {
     line_reset();
@@ -60,53 +63,84 @@ static uint8_t calculate_data_parity(uint32_t data) {
     return parity;
 }
 
-uint32_t swd_read(uint8_t apndp, uint8_t addr, uint8_t rnw) {
-    send_request(apndp, rnw, (addr >> 2) & 1, (addr >> 3) & 1);
-
-    turnaround_host_to_target();
-
-    uint8_t ack = 0;
-    for (int i = 0; i < 3; i++) {
-        ack |= (readbit() << i);
+swd_status_t swd_read(uint8_t apndp, uint8_t addr, uint32_t *out_data) {
+    if (out_data == NULL) {
+        return SWD_PROTO_ERR;
     }
 
-    if (ack == 0b001) {
-        uint32_t data = read_data();
-        uint8_t parity = readbit();
+    uint8_t a2 = (addr >> 2) & 1;
+    uint8_t a3 = (addr >> 3) & 1;
 
-        turnaround_target_to_host();
+    for (int attempt = 0; attempt < SWD_MAX_WAIT_RETRIES; attempt++) {
+        send_request(apndp, 1, a2, a3);
+        turnaround_host_to_target();
 
-        if (parity == calculate_data_parity(data)) {
-            return data;
-        } else {
-            return 0xFFFFFFFF;
+        uint8_t ack = 0;
+        for (int i = 0; i < 3; i++) {
+            ack |= (readbit() << i);
         }
-    } else {
+
+        if (ack == 0b001) {
+            uint32_t data = read_data();
+            uint8_t parity = readbit();
+            turnaround_target_to_host();
+
+            if (parity == calculate_data_parity(data)) {
+                *out_data = data;
+                return SWD_OK;
+            }
+            return SWD_PARITY_ERR;
+        }
+
         turnaround_target_to_host();
-        return 0xFFFFFFFF;
+
+        if (ack == 0b010) {
+            continue;
+        }
+        if (ack == 0b100) {
+            return SWD_FAULT;
+        }
+        return SWD_PROTO_ERR;
     }
+
+    return SWD_WAIT;
 }
 
-uint32_t swd_read_idcode(void) { return swd_read(0, 0, 1); }
-
-uint8_t swd_write(uint8_t apndp, uint8_t a2, uint8_t a3, uint32_t data_to_write) {
-    send_request(apndp, 0, a2, a3);
-    turnaround_host_to_target();
-    uint8_t ack = 0;
-    for (int i = 0; i < 3; i++) {
-        ack |= (readbit() << i);
+uint32_t swd_read_idcode(void) {
+    uint32_t idcode = 0xFFFFFFFF;
+    if (swd_read(0, 0x00, &idcode) != SWD_OK) {
+        return 0xFFFFFFFF;
     }
-
-    if (ack == 0b001) {
+    return idcode;
+}
+swd_status_t swd_write(uint8_t apndp, uint8_t addr, uint32_t data_to_write) {
+    uint8_t a2 = (addr >> 2) & 1;
+    uint8_t a3 = (addr >> 3) & 1;
+    for (int attempt = 0; attempt < SWD_MAX_WAIT_RETRIES; attempt++) {
+        send_request(apndp, 0, a2, a3);
+        turnaround_host_to_target();
+        uint8_t ack = 0;
+        for (int i = 0; i < 3; i++) {
+            ack |= (readbit() << i);
+        }
         turnaround_target_to_host();
-
-        write_data(data_to_write);
-        writebit(calculate_data_parity(data_to_write));
-
-        return ack;
+        if (ack == 0b001) {
+            write_data(data_to_write);
+            writebit(calculate_data_parity(data_to_write));
+            for (int i = 0; i < 8; i++) {
+                writebit(0);
+            }
+            return SWD_OK;
+        }
+        if (ack == 0b010) {
+            continue;
+        }
+        if (ack == 0b100) {
+            return SWD_FAULT;
+        }
+        return SWD_PROTO_ERR;
     }
-    turnaround_target_to_host();
-    return ack;
+    return SWD_WAIT;
 }
 
 void swd_write_targetsel(uint32_t target_id) {
@@ -145,4 +179,37 @@ void swd_wake_dormant(void) {
     for (int i = 0; i < 8; i++) {
         writebit((0x1A >> i) & 1);
     }
+}
+
+swd_status_t swd_dp_power_up(uint32_t *out_ctrl_stat) {
+    swd_status_t st = swd_write(0, DP_REG_ABORT, 0x0000001EU);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(0, DP_REG_SELECT, 0x00000000U);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(0, DP_REG_CTRL_STAT, 0x50000000U);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t ctrl_stat = 0;
+    for (int i = 0; i < 100; i++) {
+        st = swd_read(0, DP_REG_CTRL_STAT, &ctrl_stat);
+        if (st != SWD_OK) {
+            return st;
+        }
+        if ((ctrl_stat & 0xA0000000U) == 0xA0000000U) {
+            if (out_ctrl_stat != NULL) {
+                *out_ctrl_stat = ctrl_stat;
+            }
+            return SWD_OK;
+        }
+    }
+
+    return SWD_WAIT;
 }

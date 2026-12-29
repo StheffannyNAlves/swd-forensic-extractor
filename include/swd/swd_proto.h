@@ -10,15 +10,20 @@ extern "C" {
 #define CORE0_INSTANCE_ID 0x01002927
 #define CORE1_INSTANCE_ID 0x11002927
 #define RESCUE_INSTANCE_ID 0xF1002927
+#define DP_REG_DPIDR 0x00
+#define DP_REG_ABORT 0x00
+#define DP_REG_CTRL_STAT 0x04
+#define DP_REG_SELECT 0x08
+#define DP_REG_RDBUFF 0x0C
+
+typedef enum { SWD_OK = 0, SWD_WAIT, SWD_FAULT, SWD_PARITY_ERR, SWD_PROTO_ERR } swd_status_t;
 
 void swd_enter_swd_mode(void);
 
 void swd_write_targetsel(uint32_t target_id);
-
-uint32_t swd_read(uint8_t apndp, uint8_t addr, uint8_t rnw);
-
-uint8_t swd_write(uint8_t apndp, uint8_t a2, uint8_t a3, uint32_t data_to_write);
-
+swd_status_t swd_dp_power_up(uint32_t *out_ctrl_stat);
+swd_status_t swd_read(uint8_t apndp, uint8_t addr, uint32_t *out_data);
+swd_status_t swd_write(uint8_t apndp, uint8_t addr, uint32_t data_to_write);
 uint32_t swd_read_idcode(void);
 
 void swd_wake_dormant(void);
