@@ -115,7 +115,9 @@ swd-forensic-extractor/
 │   ├── Projeto_Dolos_Especificacao_Tecnica_Rev7.pdf # Versão PDF A4 da Especificação Técnica Rev. 7
 │   ├── dolos_swd_debug_logphase2.md # Diário completo de depuração e validação da Fase 2
 │   ├── dolos_swd_debug_logphase3.md # Log de implementação, fixes e validação da Fase 3
-│   └── assets/phase2/              # Capturas curadas do analisador lógico (PulseView @ 12 MHz)
+│   └── assets/
+│       ├── phase2/                 # Capturas curadas da Fase 2 (PulseView @ 12 MHz)
+│       └── phase3/                 # Capturas curadas da Fase 3 (PulseView @ 4 MHz / 500 ms)
 ├── include/
 │   ├── app/
 │   │   ├── app.h                   # Interface de aplicação
@@ -239,15 +241,21 @@ python3 tools/dolos_host.py
 
 ## Evidências de Bancada e Documentação Técnica
 
-Captura final validada na Fase 2 com Hantek 6022BL / PulseView a **12 MHz** (`CH0 = SWCLK`, `CH1 = SWDIO` lado do alvo após `330 Ω`, `CH2 = RUN` após `1 kΩ`):
+### Fase 3 — Congelamento do Core 0 via `DHCSR` (PulseView @ 4 MHz / 2 M samples)
+
+![Halt do Core 0 via DHCSR no PulseView](docs/assets/phase3/05-core0-halt-dhcsr.png)
+
+*Transação `HALT_CORE` (`+249,9 ms` a `+252,8 ms`): `W TAR = 0xe000edf0` → `W DRW = 0xa05f0003` (`DBGKEY | C_DEBUGEN | C_HALT`) → `W TAR = 0xe000edf0` → `R DRW = 0x00000000` (posted) → `R RDBUFF = 0x03030003` (`S_HALT = 1`).*
+
+### Fase 2 — Leitura SWD limpa sem pausas de TinyUSB (PulseView @ 12 MHz)
 
 ![Leitura SWD limpa sem pausas de TinyUSB](docs/assets/phase2/06-idcode-clean-no-usb-stalls.png)
 
-*Transação `IDCODE → OK → 0x0bc12477` com `SWCLK` contínuo (sem pausas de USB após isolar o Core 1 do TinyUSB) e `RUN` estável em `HIGH`.*
+*Transação `IDCODE → OK → 0x0bc12477` (`CH0 = SWCLK`, `CH1 = SWDIO` lado do alvo após `330 Ω`, `CH2 = RUN` após `1 kΩ`) com `SWCLK` contínuo após isolar o Core 1 do TinyUSB e `RUN` estável em `HIGH`.*
 
-→ **Registro completo da Fase 3:** [`docs/dolos_swd_debug_logphase3.md`](docs/dolos_swd_debug_logphase3.md) — retornos tipados `swd_status_t`, energização do DAP (`CTRL/STAT = 0xF0000000`), descoberta do `AHB-AP` (`IDR = 0x04770031`), leituras AHB (`CPUID = 0x410CC601` e `BootROM = 0x0301754D`), `Halt`/`Resume` do Core 0 via `DHCSR` (`0x03030003 → 0x01040000`), correção de deadlock na FIFO e dreno TX USB CDC *(capturas PulseView @ 12 MHz em aquisição para `docs/assets/phase3/`)*.
+→ **Registro completo da Fase 3:** [`docs/dolos_swd_debug_logphase3.md`](docs/dolos_swd_debug_logphase3.md) — retornos tipados `swd_status_t`, energização do DAP (`CTRL/STAT = 0xF0000000`), descoberta do `AHB-AP` (`IDR = 0x04770031`), leituras AHB (`CPUID = 0x410CC601` e `BootROM = 0x0301754D`), `Halt`/`Resume` do Core 0 via `DHCSR` (`0x03030003 → 0x01040000`), correção de deadlock na FIFO, dreno TX USB CDC e **5 capturas curadas do PulseView @ 4 MHz** (`docs/assets/phase3/`).
 
-→ **Registro completo da Fase 2:** [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md) — diário cronológico dos **11 problemas isolados** (pinagem, `RUN`, `STR` em `swd_phy_init`, turnarounds, reset na FSM, cabo JST-SH, bug de amostragem `ACK=4`, remoção do TinyUSB no Core 1 e integração do LCD via `HW-209`), extensão SWD v2 (`swd_write`, `TARGETSEL` e `Dormant Wake`) e todas as **6 capturas comparativas** do PulseView.
+→ **Registro completo da Fase 2:** [`docs/dolos_swd_debug_logphase2.md`](docs/dolos_swd_debug_logphase2.md) — diário cronológico dos **11 problemas isolados** (pinagem, `RUN`, `STR` em `swd_phy_init`, turnarounds, reset na FSM, cabo JST-SH, bug de amostragem `ACK=4`, remoção do TinyUSB no Core 1 e integração do LCD via `HW-209`), extensão SWD v2 (`swd_write`, `TARGETSEL` e `Dormant Wake`) e todas as **6 capturas comparativas** do PulseView @ 12 MHz.
 
 → **Especificação Técnica (Rev. 7):** [`docs/especificacao_tecnica.md`](docs/especificacao_tecnica.md) ([versão PDF](docs/Projeto_Dolos_Especificacao_Tecnica_Rev7.pdf)) — arquitetura dual-core, protocolo SWD v2, orçamento quantitativo de throughput (< 60 s), controle dual-core do alvo, tabela de 64 códigos e política de erros (LUT).
 

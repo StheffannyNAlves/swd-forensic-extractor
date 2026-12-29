@@ -116,9 +116,43 @@ Porta serial fechada.
 
 ---
 
-## Evidências de Analisador Lógico (Fase 3)
+## Evidências de Analisador Lógico (PulseView @ 4 MHz — 2 M samples)
 
-As capturas de analisador lógico (Hantek 6022BL / PulseView @ **12 MHz**) cobrindo a negociação `DP_POWER_UP`, leitura `MEM-AP` (`IDR`/`CPUID`/BootROM) e escritas `DHCSR` estão em preparação na bancada e serão adicionadas ao diretório `docs/assets/phase3/` ao final da aquisição.
+Todas as capturas abaixo foram adquiridas na bancada real com o analisador lógico **Hantek 6022BL / PulseView** em **`2 M samples @ 4 MHz`** (janela contínua de **500 ms**, ~38 amostras por ciclo do `SWCLK` @ ~104 kHz). A janela de 500 ms permitiu capturar em sequência única as três etapas da Fase 3 apesar dos intervalos de ~47 ms introduzidos pelas atualizações do display LCD I²C entre os estados da FSM:
+
+- `~+146,5 ms`: `DP_POWER_UP`
+- `~+196,0 ms`: `MEM_PROBE` (`AP IDR`, `CPUID`, `BootROM`)
+- `~+249,9 ms`: `HALT_CORE` (`DHCSR`)
+
+### Figura 1 — Visão geral da energização do DAP (`DP_POWER_UP`)
+
+![Visão geral DP_POWER_UP no PulseView](assets/phase3/01-dp-power-up-overview.png)
+
+*Entre `+146,5 ms` e `+148,6 ms`: sequência completa de limpeza de flags sticky e energização do DAP (`W ABORT = 0x0000001e` → `W SELECT = 0x00000000` → `W CTRL/STAT = 0x50000000` → `R CTRL/STAT = 0xf0000000`).*
+
+### Figura 2 — Zoom em `DP ABORT` (`0x0000001e`) e `DP SELECT` (`0x00000000`)
+
+![Zoom em W ABORT e W SELECT](assets/phase3/02-dp-abort-and-select-zoom.png)
+
+*Entre `+146,5 ms` e `+147,7 ms`: pacotes `W ABORT → OK → 0x0000001e` e `W SELECT → OK → 0x00000000`, confirmando `ACK=1 (OK)` em cada escrita.*
+
+### Figura 3 — Zoom em `DP CTRL/STAT` (`0x50000000` → `0xf0000000`)
+
+![Zoom em W CTRL/STAT e R CTRL/STAT](assets/phase3/03-dp-ctrl-stat-power-ack-zoom.png)
+
+*Entre `+147,5 ms` e `+148,7 ms`: requisição de energia (`W CTRL/STAT → OK → 0x50000000`) seguida da confirmação imediata dos domínios energizados (`R CTRL/STAT → OK → 0xf0000000`).*
+
+### Figura 4 — Descoberta do `MEM-AP` e leituras AHB (`AP IDR`, `CPUID` e BootROM)
+
+![MEM-AP IDR, CSW, CPUID e BootROM](assets/phase3/04-mem-ap-idr-cpuid-bootrom.png)
+
+*Entre `+196,0 ms` e `+202,5 ms`: leitura posted + `RDBUFF` de `AP IDR` (`0x04770031`), configuração `AP CSW` (`0x23000002`), leitura de `SCB->CPUID` em `0xe000ed00` (`0x410cc601`, Cortex-M0+) e assinatura da BootROM em `0x00000010` (`0x0301754d`).*
+
+### Figura 5 — Congelamento do Core 0 via `DHCSR` (`HALT_CORE`)
+
+![Halt do Core 0 via DHCSR no PulseView](assets/phase3/05-core0-halt-dhcsr.png)
+
+*Entre `+249,9 ms` e `+252,8 ms`: escrita de `TAR = 0xe000edf0` (`DHCSR`), escrita de `DRW = 0xa05f0003` (`DBGKEY | C_DEBUGEN | C_HALT`), nova seleção de `TAR = 0xe000edf0`, leitura posted dummy de `DRW` (`0x00000000`) e leitura final em `RDBUFF = 0x03030003` (`S_HALT = 1`).*
 
 ---
 

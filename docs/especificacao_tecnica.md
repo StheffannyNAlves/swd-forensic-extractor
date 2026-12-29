@@ -216,7 +216,7 @@ O sistema é composto por dois RP2040 numa protoboard de 1660 pontos: a **Sonda*
 **Periféricos e instrumentação conectados:**
 
 - **Display LCD 16×2 I²C (`PCF8574T` @ `0x27`, jumpers `A0/A1/A2` abertos)** *(Validado na Fase 2)*: acoplado a `GP4` (`SDA`, pino 6) e `GP5` (`SCL`, pino 7) por meio do conversor de nível lógico bidirecional **`HW-209`** (8 canais MOSFET BSS138, sem pino `OE`), protegendo os GPIOs de `3,3 V` da sonda contra os pull-ups de `5 V` da mochila I²C (`VCCA ← 3V3(OUT)`, `VCCB ← VBUS 5 V`, `A0 ↔ B0` para `SDA`, `A1 ↔ B1` para `SCL`).
-- **Hantek 6022BL — modo analisador lógico (`PulseView @ 12 MHz`)** *(Validado na Fase 2)*: `CH0 = SWCLK`, `CH1 = SWDIO` (lado do alvo após `330 Ω`), `CH2 = RUN` (lado do alvo após `1 kΩ`).
+- **Hantek 6022BL — modo analisador lógico (`PulseView @ 12 MHz` na Fase 2 e `@ 4 MHz / 500 ms` na Fase 3)** *(Validado — Fases 2 e 3)*: `CH0 = SWCLK`, `CH1 = SWDIO` (lado do alvo após `330 Ω`), `CH2 = RUN` (lado do alvo após `1 kΩ`).
 - **Hantek 6022BL — modo osciloscópio** *(Pendente — Seção 14.11 / Fase 5)*: planejado para caracterização analógica de `SWCLK` (tempo de subida/descida, overshoot, undershoot e jitter) em 100 kHz, 500 kHz e 1 MHz.
 
 > **NOVO — Limitação Documentada do Meio Físico — Rev. 4**
@@ -503,7 +503,7 @@ Gerado automaticamente pelo software, contendo início e fim do dump em hexadeci
 
 ### 17.3 Evidência de Validação *(Fases 2 e 3 entregues; dump na Fase 5)*
 
-Na **Fase 2 (`v0.2-fase2`)**: 6 capturas curadas do PulseView @ 12 MHz (`docs/assets/phase2/`) e log completo em `docs/dolos_swd_debug_logphase2.md`. Na **Fase 3 (`v0.3-fase3`)**: log técnico em `docs/dolos_swd_debug_logphase3.md` com saída validada em bancada via `tools/dolos_host.py` (`CTRL_STAT = 0xF0000000`, `AP IDR = 0x04770031`, `CPUID = 0x410CC601`, `BootROM = 0x0301754D`, `DHCSR = 0x03030003 → 0x01040000`) e correções de IPC/USB CDC; as capturas PulseView para `docs/assets/phase3/` estão em preparação com janela estendida (`5 M samples @ 12 MHz` / `≥ 400 ms`) para cobrir a latência do LCD I²C entre os estados. Na **Fase 5**: comparação do SHA-256 obtido pela ferramenta com o SHA-256 de um dump de referência feito via `picotool` oficial, acompanhada de relatório de replay de sessão.
+Na **Fase 2 (`v0.2-fase2`)**: 6 capturas curadas do PulseView @ 12 MHz (`docs/assets/phase2/`) e log completo em `docs/dolos_swd_debug_logphase2.md`. Na **Fase 3 (`v0.3-fase3`)**: log técnico em `docs/dolos_swd_debug_logphase3.md` com saída validada em bancada via `tools/dolos_host.py` (`CTRL_STAT = 0xF0000000`, `AP IDR = 0x04770031`, `CPUID = 0x410CC601`, `BootROM = 0x0301754D`, `DHCSR = 0x03030003 → 0x01040000`) e correções de IPC/USB CDC; **5 capturas curadas do PulseView @ 4 MHz / 2 M samples** (`docs/assets/phase3/`) cobrindo `DP_POWER_UP` (`0xF0000000`), `MEM_PROBE` (`0x04770031`, `0x410CC601`, `0x0301754D`) e `HALT_CORE` (`0x03030003`). Na **Fase 5**: comparação do SHA-256 obtido pela ferramenta com o SHA-256 de um dump de referência feito via `picotool` oficial, acompanhada de relatório de replay de sessão.
 
 ## 18. Watchdog — Decisões de Implementação
 
