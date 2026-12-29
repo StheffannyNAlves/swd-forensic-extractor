@@ -50,13 +50,13 @@ writebit:
     STR r4, [r1, #0x14]
     STR r5, [r1, #0x18]
 
-    MOVS r4, #200
+    MOVS r4, #SWD_HALF_PERIOD
 1:  SUBS r4, r4, #1
     BNE 1b
 
     STR r2, [r1, #0x14]
 
-    MOVS r4, #200
+    MOVS r4, #SWD_HALF_PERIOD
 2:  SUBS r4, r4, #1
     BNE 2b
 
@@ -108,7 +108,7 @@ turnaround_host_to_target:
 1:  SUBS r5, r5, #1
     BNE  1b
 
-    STR  r4, [r1, #0x18]
+    STR  r4, [r1, #0x14]
     MOVS r5, #SWD_HALF_PERIOD
 2:  SUBS r5, r5, #1
     BNE  2b
