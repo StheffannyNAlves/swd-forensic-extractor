@@ -1,4 +1,3 @@
-// Core 0 — Target RUN reset control
 #ifndef TARGET_CTRL_H
 #define TARGET_CTRL_H
 

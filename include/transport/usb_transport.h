@@ -1,5 +1,5 @@
 #ifndef USB_TRANSPORT_H
-#define USB_TRANSPORT_H // Guards
+#define USB_TRANSPORT_H
 
 #include <stdint.h>
 
@@ -22,4 +22,4 @@ typedef enum {
 
 transport_command_t transport_process_command(void);
 
-#endif // USB_TRANSPORT_H
+#endif

@@ -18,31 +18,22 @@
     .global line_reset
     .type line_reset, %function
 
-    @ Registradores SIO (base 0xD0000000, acesso em 1 ciclo no Cortex-M0+)
-    @ SIO_GPIO_IN       = 0x004
-    @ SIO_GPIO_OUT_SET  = 0x014
-    @ SIO_GPIO_OUT_CLR  = 0x018
-    @ SIO_GPIO_OE_SET   = 0x024
-    @ SIO_GPIO_OE_CLR   = 0x028
-
-@ Configura SWCLK e SWDIO como saída em estado idle (SWCLK LOW, SWDIO HIGH)
 swd_phy_init:
     PUSH {r4, lr}
 
     LDR r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWCLK) | (1 << DOLOS_PIN_SWDIO)
-    STR r2, [r1, #0x24]            @ SIO_GPIO_OE_SET (ambos como saída)
+    STR r2, [r1, #0x24]
 
     MOVS r2, #(1 << DOLOS_PIN_SWCLK)
-    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
+    STR r2, [r1, #0x18]
 
     MOVS r2, #(1 << DOLOS_PIN_SWDIO)
-    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWDIO HIGH)
+    STR r2, [r1, #0x14]
 
     POP {r4, pc}
     .ltorg
 
-@ Transmite 1 bit em SWDIO (~104 kHz @ 125 MHz); alvo amostra na subida de SWCLK
 writebit:
     PUSH {r4, r5, lr}
 
@@ -50,37 +41,29 @@ writebit:
     MOVS r2, #(1 << DOLOS_PIN_SWCLK)
     MOVS r3, #(1 << DOLOS_PIN_SWDIO)
 
-    @ Fase LOW
-    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
+    STR r2, [r1, #0x18]
 
-    @ Cálculo branchless da máscara de SWDIO (assume r0 estritamente 0 ou 1)
     LSLS r4, r0, #DOLOS_PIN_SWDIO
     SUBS r5, r3, r4
 
-    @ Atualiza SWDIO antes da borda de subida
-    STR r4, [r1, #0x14]            @ SIO_GPIO_OUT_SET
-    STR r5, [r1, #0x18]            @ SIO_GPIO_OUT_CLR
+    STR r4, [r1, #0x14]
+    STR r5, [r1, #0x18]
 
-    @ Atraso (~4,8 us @ 125 MHz)
     MOVS r4, #200
 1:  SUBS r4, r4, #1
     BNE 1b
 
-    @ Fase HIGH
-    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWCLK HIGH)
+    STR r2, [r1, #0x14]
 
-    @ Atraso (~4,8 us @ 125 MHz)
     MOVS r4, #200
 2:  SUBS r4, r4, #1
     BNE 2b
 
-    @ Retorna SWCLK para LOW ao final do bit
-    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR
+    STR r2, [r1, #0x18]
 
     POP {r4, r5, pc}
     .ltorg
 
-@ Lê 1 bit de SWDIO antes da borda de subida de SWCLK (ADIv5 / CMSIS-DAP SW_DP.c)
 readbit:
     PUSH {r4, lr}
 
@@ -88,29 +71,25 @@ readbit:
     MOVS r2, #(1 << DOLOS_PIN_SWCLK)
     MOVS r3, #(1 << DOLOS_PIN_SWDIO)
 
-    @ Fase LOW
-    STR r3, [r1, #0x28]            @ SIO_GPIO_OE_CLR (SWDIO como INPUT)
-    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
+    STR r3, [r1, #0x28]
+    STR r2, [r1, #0x18]
 
     MOVS r4, #200
 1:  SUBS r4, r4, #1
     BNE 1b
 
-    @ Amostra o bit no fim da fase LOW (antes da borda de subida)
-    LDR r0, [r1, #0x004]           @ SIO_GPIO_IN (lê a porta inteira)
-    LSRS r0, r0, #DOLOS_PIN_SWDIO  @ Move SWDIO para o bit 0
+    LDR r0, [r1, #0x004]
+    LSRS r0, r0, #DOLOS_PIN_SWDIO
     MOVS r4, #1
-    ANDS r0, r0, r4                @ Isola o bit (0 ou 1)
+    ANDS r0, r0, r4
 
-    @ Fase HIGH (alvo atualiza para o próximo bit na subida de SWCLK)
-    STR r2, [r1, #0x14]            @ SIO_GPIO_OUT_SET (SWCLK HIGH)
+    STR r2, [r1, #0x14]
 
     MOVS r4, #200
 2:  SUBS r4, r4, #1
     BNE 2b
 
-    @ Retorna SWCLK para LOW
-    STR r2, [r1, #0x18]            @ SIO_GPIO_OUT_CLR (SWCLK LOW)
+    STR r2, [r1, #0x18]
 
     MOVS r4, #200
 3:  SUBS r4, r4, #1
@@ -119,21 +98,20 @@ readbit:
     POP {r4, pc}
     .ltorg
 
-@ Turnaround host -> alvo (1 ciclo de clock com SWDIO em alta impedância)
 turnaround_host_to_target:
     PUSH {r4, r5, lr}
     LDR  r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWDIO)
     MOVS r4, #(1 << DOLOS_PIN_SWCLK)
 
-    STR  r2, [r1, #0x28]           @ SIO_GPIO_OE_CLR (libera SWDIO antes do clock)
+    STR  r2, [r1, #0x28]
 
-    STR  r4, [r1, #0x14]           @ SWCLK HIGH
+    STR  r4, [r1, #0x14]
     MOVS r5, #200
 1:  SUBS r5, r5, #1
     BNE  1b
 
-    STR  r4, [r1, #0x18]           @ SWCLK LOW
+    STR  r4, [r1, #0x18]
     MOVS r5, #200
 2:  SUBS r5, r5, #1
     BNE  2b
@@ -141,29 +119,27 @@ turnaround_host_to_target:
     POP  {r4, r5, pc}
     .ltorg
 
-@ Turnaround alvo -> host (1 ciclo de clock antes de reassumir SWDIO como saída)
 turnaround_target_to_host:
     PUSH {r4, r5, lr}
     LDR  r1, =0xD0000000
     MOVS r2, #(1 << DOLOS_PIN_SWDIO)
     MOVS r4, #(1 << DOLOS_PIN_SWCLK)
 
-    STR  r4, [r1, #0x14]           @ SWCLK HIGH (SWDIO ainda como entrada)
+    STR  r4, [r1, #0x14]
     MOVS r5, #200
 1:  SUBS r5, r5, #1
     BNE  1b
 
-    STR  r4, [r1, #0x18]           @ SWCLK LOW
+    STR  r4, [r1, #0x18]
     MOVS r5, #200
 2:  SUBS r5, r5, #1
     BNE  2b
 
-    STR  r2, [r1, #0x24]           @ SIO_GPIO_OE_SET (reassume SWDIO após o clock)
+    STR  r2, [r1, #0x24]
 
     POP  {r4, r5, pc}
     .ltorg
 
-@ Line reset SWD: 64 ciclos em HIGH seguidos de 8 ciclos em LOW
 line_reset:
     PUSH {r4, r5, lr}
 

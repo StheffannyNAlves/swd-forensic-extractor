@@ -16,8 +16,7 @@ static bool watchdog_reset_flag = false;
 
 void transport_set_watchdog_flag(void) { watchdog_reset_flag = true; }
 
-transport_command_t transport_process_command(void) { // It only executes when the probe is ready to
-                                                      // "listen," that is, in the IDLE state
+transport_command_t transport_process_command(void) {
     if (tud_cdc_available() >= EXPECTED_LEN) {
         uint8_t buffer[EXPECTED_LEN];
         uint32_t count = tud_cdc_read(buffer, EXPECTED_LEN);
@@ -28,7 +27,7 @@ transport_command_t transport_process_command(void) { // It only executes when t
             if (checksum == buffer[3]) {
                 switch (buffer[1]) {
                 case CMD_PING:
-                    tud_cdc_write_str("C000\r\n"); // Communication channel ready
+                    tud_cdc_write_str("C000\r\n");
                     if (watchdog_reset_flag) {
                         transport_send_event((const uint8_t *)"F003\r\n", 6);
                         watchdog_reset_flag = false;
@@ -37,7 +36,7 @@ transport_command_t transport_process_command(void) { // It only executes when t
                     return CMD_NONE;
 
                 case CMD_START_SESSION:
-                    tud_cdc_write_str("C000\r\n"); // Session started successfully
+                    tud_cdc_write_str("C000\r\n");
                     tud_cdc_write_flush();
                     return CMD_START_SESSION;
 
@@ -54,24 +53,24 @@ transport_command_t transport_process_command(void) { // It only executes when t
                     return CMD_NONE;
 
                 default:
-                    tud_cdc_write_str("C003\r\n"); // Command not supported
+                    tud_cdc_write_str("C003\r\n");
                     tud_cdc_write_flush();
                     return CMD_NONE;
                 }
             }
 
             else {
-                tud_cdc_write_str("C004\r\n"); // Invalid packet checksum
+                tud_cdc_write_str("C004\r\n");
                 tud_cdc_read_flush();
             }
         } else {
-            tud_cdc_write_str("C001\r\n"); // Invalid command
+            tud_cdc_write_str("C001\r\n");
             tud_cdc_read_flush();
         }
 
-        tud_cdc_write_flush(); // Ensures the response is sent to the host correctly
+        tud_cdc_write_flush();
         transport_usb_task();
         return CMD_NONE;
     }
-    return CMD_NONE; // No command received
+    return CMD_NONE;
 }

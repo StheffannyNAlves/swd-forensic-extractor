@@ -17,9 +17,6 @@ static void configure_led(void) {
     gpio_put(PIN_PROBE_LED, LED_OFF);
 }
 
-// Watchdog disabled during bench debugging to prevent unexpected probe resets
-// static void _configure_watchdog(void) { watchdog_enable(1000, true); }
-
 bool platform_init(void) {
 
     stdio_init_all();

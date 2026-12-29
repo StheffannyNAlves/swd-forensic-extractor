@@ -1,4 +1,3 @@
-// Core 0 — FSM, target RUN control, LCD feedback, and USB transport
 #include "core0/core0_tasks.h"
 #include "app/app.h"
 #include "bsp/board.h"
@@ -18,10 +17,8 @@
 #include <stdio.h>
 #include <string.h>
 
-// Duration to keep IDCODE OK visible on the LCD before returning to IDLE
 #define IDCODE_DISPLAY_HOLD_MS 5000
 
-// Core 0 FSM states
 typedef enum {
     BOOT,
     PLATFORM_INIT,
@@ -34,7 +31,7 @@ typedef enum {
 } fsm_state;
 
 fsm_state current_state = BOOT;
-bool is_lcd_ready = false; // Ensures the I2C LCD is initialized only once
+bool is_lcd_ready = false;
 
 void fsm_run() {
     char msg[64] = {0};
@@ -69,7 +66,6 @@ void fsm_run() {
 
         target_ctrl_init();
 
-        // Initialize the I2C LCD once at boot
         if (!is_lcd_ready) {
             lcd_bus_init();
             lcd_init();
@@ -78,7 +74,7 @@ void fsm_run() {
             lcd_set_state("SWD PROBE v1.0");
             lcd_set_error("SYS: BOOTING...");
         }
-        // Initialize probe platform peripherals (LED, RUN pin, stdio)
+
         if (!platform_init()) {
             lcd_set_state("CRITICAL ERROR");
             lcd_set_error("PLATFORM FAIL");
@@ -86,7 +82,6 @@ void fsm_run() {
             break;
         }
 
-        // Non-blocking 1.5 s boot splash timer so USB stays responsive
         static absolute_time_t timeout = {0};
         if (to_us_since_boot(timeout) == 0) {
             timeout = make_timeout_time_ms(1500);
@@ -96,7 +91,6 @@ void fsm_run() {
             break;
         }
 
-        // Clear timer, release target RUN pin, and enter IDLE
         timeout = nil_time;
         target_reset_high();
         current_state = IDLE;
@@ -164,7 +158,6 @@ void fsm_run() {
             transport_send_event((const uint8_t *)"DBG:IDCODE_OK\r\n", 15);
             lcd_set_state("IDCODE OK");
             lcd_set_error(id_str);
-            // Keep result visible on the LCD while polling USB
             for (int i = 0; i < IDCODE_DISPLAY_HOLD_MS; i += 10) {
                 transport_usb_task();
                 sleep_ms(10);
@@ -176,17 +169,14 @@ void fsm_run() {
     case ERROR:
         printf("Estado: ERROR\n");
 
-        // Display custom alert icon immediately
         lcd_set_state("\001 ERROR \001");
         lcd_set_error("BUS UNRESPONSIVE");
 
-        // Hold static alert for 3 s while keeping USB alive
         for (int i = 0; i < 3000; i += 10) {
             transport_usb_task();
             sleep_ms(10);
         }
 
-        // Blink top line every 500 ms until probe reset
         bool tela_acesa = true;
         while (1) {
             tela_acesa = !tela_acesa;

@@ -4,17 +4,14 @@
 #include "pico/stdlib.h"
 #include <stdio.h>
 
-// Bus configuration
 #define I2C_PORT i2c0
 #define SDA_PIN 4
 #define SCL_PIN 5
 #define LCD_ADDR 0x27
 
-// Controle do PCF8574T
 #define LCD_BACKLIGHT 0x08
 #define ENABLE_BIT 0x04
 
-// Comandos HD44780
 #define LCD_CLEARDISPLAY 0x01
 #define LCD_ENTRYMODESET 0x04
 #define LCD_DISPLAYCONTROL 0x08
@@ -51,8 +48,6 @@ static void lcd_send_byte(uint8_t val, uint8_t mode) {
     lcd_send_nibble((val << 4) & 0xF0, mode);
 }
 
-// Public API
-
 void lcd_bus_init(void) {
     i2c_init(I2C_PORT, 100 * 1000);
     gpio_set_function(SDA_PIN, GPIO_FUNC_I2C);
@@ -66,22 +61,12 @@ void lcd_clear(void) {
     sleep_ms(2);
 }
 
-// Matriz de bits para desenhar um triângulo de alerta (⚠️)
-static const uint8_t custom_alert_icon[8] = {
-    0b00100, //    *
-    0b00100, //    *
-    0b01010, //   * *
-    0b01010, //   * *
-    0b11011, //  ** **
-    0b10001, //  *   *
-    0b11111, //  *****
-    0b00000  // Linha em branco
-};
+static const uint8_t custom_alert_icon[8] = {0b00100, 0b00100, 0b01010, 0b01010,
+                                             0b11011, 0b10001, 0b11111, 0b00000};
 
-// Load the custom character into the index position (0 to 7) of the CGRAM
 void lcd_create_char(uint8_t index, const uint8_t *charmap) {
-    index &= 0x7;                                    // Ensure the index is between 0 and 7
-    lcd_send_byte(0x40 | (index << 3), LCD_COMMAND); // Set address in CGRAM
+    index &= 0x7;
+    lcd_send_byte(0x40 | (index << 3), LCD_COMMAND);
     for (int i = 0; i < 8; i++) {
         lcd_send_byte(charmap[i], LCD_CHARACTER);
     }
@@ -95,7 +80,7 @@ void lcd_init(void) {
     lcd_send_nibble(0x30, 0);
     sleep_ms(1);
     lcd_send_nibble(0x30, 0);
-    lcd_send_nibble(0x20, 0); // enter 4-bit mode
+    lcd_send_nibble(0x20, 0);
 
     lcd_send_byte(LCD_FUNCTIONSET | LCD_2LINE | LCD_5x8DOTS | LCD_4BITMODE, 0);
     lcd_send_byte(LCD_DISPLAYCONTROL | LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF, 0);

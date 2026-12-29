@@ -22,13 +22,8 @@ int main() {
     gpio_pull_up(3);
     multicore_launch_core1(core1_entry);
     while (1) {
-        // Core 0 exclusively owns FSM orchestration and TinyUSB CDC polling
         fsm_run();
         transport_usb_task();
-        // Watchdog remains disabled during bench bring-up to avoid resetting the probe
-        // if (current_state != ERROR) {
-        //     watchdog_update();
-        // }
     }
 
     return 0;

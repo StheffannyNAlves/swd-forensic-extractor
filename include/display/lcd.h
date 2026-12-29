@@ -12,4 +12,4 @@ void lcd_clear(void);
 void lcd_set_state(const char *state_name);
 void lcd_set_error(const char *error_code);
 
-#endif // LCD_H
+#endif

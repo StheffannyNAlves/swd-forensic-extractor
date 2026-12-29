@@ -17,7 +17,6 @@ MAGIC = 0xAA
 CMD_HOLD = 0x02
 CMD_RELEASE = 0x03
 
-
 def enviar(ser: serial.Serial, cmd: int) -> bool:
     pacote = bytes((MAGIC, cmd, 0, MAGIC ^ cmd))
     ser.write(pacote)
@@ -25,7 +24,6 @@ def enviar(ser: serial.Serial, cmd: int) -> bool:
     resposta = ser.readline().decode(errors="replace").strip()
     print(f"Comando 0x{cmd:02X} -> {resposta or '(sem resposta)'}")
     return resposta == "C000"
-
 
 def main() -> int:
     try:
@@ -53,7 +51,6 @@ def main() -> int:
     except serial.SerialException as exc:
         print(f"Erro de comunicação serial: {exc}")
         return 1
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

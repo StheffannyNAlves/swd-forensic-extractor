@@ -7,7 +7,7 @@ if not ports:
     print("Erro: Nenhuma sonda Pico H encontrada em /dev/ttyACM*")
     sys.exit(1)
 port = ports[0]
- 
+
 try:
     ser = serial.Serial(port, 115200, timeout=5)
 except Exception as e:
@@ -16,7 +16,7 @@ except Exception as e:
 
 magic = 0xAA
 cmd_start_session = 0x04
-arg = 0x0 
+arg = 0x0
 checksum = magic ^ cmd_start_session ^ arg
 packet = bytes([magic, cmd_start_session, arg, checksum])
 
@@ -31,14 +31,14 @@ try:
         if not raw_line:
             print("Tempo limite esgotado (Timeout) aguardando o IDCODE.")
             break
-            
+
         response = raw_line.decode(errors="ignore").strip()
         print(f"[Sonda] -> {response}")
 
         if "DBG:IDCODE_OK" in response:
             print("\n🎉 SUCESSO: SWD conectado e IDCODE lido corretamente!")
             break
-            
+
         elif "DBG:IDCODE_FAIL" in response:
             print("\n❌ ERRO (S004): Falha na conexão SWD ou IDCODE incorreto.")
             break
