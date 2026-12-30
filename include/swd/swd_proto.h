@@ -7,6 +7,7 @@
 extern "C" {
 #endif
 
+#define DP_ABORT_CLEAR_ALL 0x0000001EU
 #define CORE0_INSTANCE_ID 0x01002927
 #define CORE1_INSTANCE_ID 0x11002927
 #define RESCUE_INSTANCE_ID 0xF1002927
@@ -37,7 +38,7 @@ swd_status_t swd_ap_read_idr(uint32_t *out_idr);
 swd_status_t swd_mem_init(void);
 swd_status_t swd_mem_read32(uint32_t addr, uint32_t *out_val);
 swd_status_t swd_mem_write32(uint32_t addr, uint32_t val);
-
+swd_status_t swd_clean_erros(void);
 uint32_t swd_read_idcode(void);
 
 void swd_wake_dormant(void);

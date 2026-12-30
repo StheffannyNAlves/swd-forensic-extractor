@@ -102,18 +102,18 @@ turnaround_host_to_target:
     MOVS r4, #(1 << DOLOS_PIN_SWCLK)
 
     STR  r2, [r1, #0x28]
-    STR  r4, [r1, #0x14]
+    STR  r4, [r1, #0x18]
 
     MOVS r5, #SWD_HALF_PERIOD
 1:  SUBS r5, r5, #1
     BNE  1b
 
-    STR  r4, [r1, #0x84]
+    STR  r4, [r1, #0x14]
     MOVS r5, #SWD_HALF_PERIOD
 2:  SUBS r5, r5, #1
     BNE  2b
 
-    STR r4, [r1, #0x14]
+    STR  r4, [r1, #0x18]
     POP  {r4, r5, pc}
     .ltorg
 

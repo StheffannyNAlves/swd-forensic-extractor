@@ -182,7 +182,7 @@ void swd_wake_dormant(void) {
 }
 
 swd_status_t swd_dp_power_up(uint32_t *out_ctrl_stat) {
-    swd_status_t st = swd_write(0, DP_REG_ABORT, 0x0000001EU);
+    swd_status_t st = swd_clean_erros();
     if (st != SWD_OK) {
         return st;
     }
@@ -267,3 +267,5 @@ swd_status_t swd_mem_write32(uint32_t addr, uint32_t val) {
 
     return swd_write(1, AP_REG_DRW, val);
 }
+
+swd_status_t swd_clean_erros(void) { return swd_write(0, DP_REG_ABORT, DP_ABORT_CLEAR_ALL); }

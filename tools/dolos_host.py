@@ -1,52 +1,160 @@
-import serial
+import argparse
 import glob
+import re
 import sys
+import time
+import serial
 
-ports = glob.glob('/dev/ttyACM*')
-if not ports:
-    print("Erro: Nenhuma sonda Pico H encontrada em /dev/ttyACM*")
-    sys.exit(1)
-port = ports[0]
+RESET = "\033[0m"
+BOLD = "\033[1m"
+DIM = "\033[2m"
+RED = "\033[31m"
+GREEN = "\033[32m"
+YELLOW = "\033[33m"
+CYAN = "\033[36m"
 
-try:
-    ser = serial.Serial(port, 115200, timeout=10)
-except Exception as e:
-    print(f"Erro ao abrir a porta {port}: {e}")
-    sys.exit(1)
 
-magic = 0xAA
-cmd_start_session = 0x04
-arg = 0x0
-checksum = magic ^ cmd_start_session ^ arg
-packet = bytes([magic, cmd_start_session, arg, checksum])
+def badge(text, color):
+    return f"{BOLD}{color}[{text}]{RESET}"
 
-print(f"Enviando comando para a sonda ({port}): {[hex(x) for x in packet]}")
-ser.write(packet)
-ser.flush()
-print("Comando enviado, aguardando telemetria e resposta...\n")
 
-try:
-    while True:
-        raw_line = ser.readline()
-        if not raw_line:
-            print("Tempo limite esgotado (Timeout) aguardando o IDCODE.")
-            break
+def decode_line(line, summary):
+    m = re.match(r"DBG:IDCODE=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        val = m.group(1).upper()
+        summary["DPIDR"] = val
+        note = "RP2040 SW-DP v2" if val == "0X0BC12477" else "ID inesperado"
+        return badge("ID", CYAN), f"DPIDR = {BOLD}{CYAN}{val}{RESET} {DIM}({note}){RESET}"
 
-        response = raw_line.decode(errors="ignore").strip()
-        print(f"[Sonda] -> {response}")
+    m = re.match(r"DBG:DP_PWR st=(\d+) CTRL_STAT=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        st, val = int(m.group(1)), m.group(2).upper()
+        summary["CTRL/STAT"] = val
+        tag = badge("OK", GREEN) if st == 0 else badge("ERR", RED)
+        return tag, f"DAP Power-Up st={st} CTRL/STAT={BOLD}{CYAN}{val}{RESET} {DIM}(CDBGPWRUPACK + CSYSPWRUPACK){RESET}"
 
-        if "DBG:RESUME_OK" in response:
-          print("\nSUCESSO: Fase 3 validada (DAP, MEM-AP, Halt e Resume do Core 0)!")
-          break
+    m = re.match(r"DBG:AP_IDR st=(\d+) IDR=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        st, val = int(m.group(1)), m.group(2).upper()
+        summary["AP IDR"] = val
+        tag = badge("OK", GREEN) if st == 0 else badge("ERR", RED)
+        return tag, f"MEM-AP st={st} IDR={BOLD}{CYAN}{val}{RESET} {DIM}(ARM AHB-AP){RESET}"
 
-        elif any(err in response for err in ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL")):
-          print("\nERRO: Falha durante a sequência SWD/DAP/Halt.")
-          break
+    m = re.match(r"DBG:CPUID st=(\d+) VAL=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        st, val = int(m.group(1)), m.group(2).upper()
+        summary["CPUID"] = val
+        tag = badge("OK", GREEN) if st == 0 else badge("ERR", RED)
+        return tag, f"CPUID st={st} VAL={BOLD}{CYAN}{val}{RESET} {DIM}(Cortex-M0+ r0p1){RESET}"
 
-except KeyboardInterrupt:
-    print("\nComunicação encerrada pelo usuário.")
-except Exception as e:
-    print(f"\nErro durante a leitura: {e}")
-finally:
-    ser.close()
-    print("Porta serial fechada.")
+    m = re.match(r"DBG:BOOTROM st=(\d+) VAL=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        st, val = int(m.group(1)), m.group(2).upper()
+        summary["BootROM"] = val
+        tag = badge("OK", GREEN) if st == 0 else badge("ERR", RED)
+        return tag, f"BootROM[0x10] st={st} VAL={BOLD}{CYAN}{val}{RESET} {DIM}(RP2040 ROM magic){RESET}"
+
+    m = re.match(r"DBG:HALT st_w=(\d+) st_r=(\d+) DHCSR=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        st_w, st_r, val = int(m.group(1)), int(m.group(2)), m.group(3).upper()
+        summary["DHCSR Halt"] = val
+        halted = (int(val, 16) & (1 << 17)) != 0
+        tag = badge("HALT", YELLOW) if (st_w == 0 and st_r == 0 and halted) else badge("ERR", RED)
+        return tag, f"Core 0 DHCSR={BOLD}{YELLOW}{val}{RESET} {DIM}(S_HALT={'1' if halted else '0'}){RESET}"
+
+    m = re.match(r"DBG:RESUME st=(\d+)/(\d+)/(\d+) DHCSR=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        val = m.group(4).upper()
+        summary["DHCSR Resume"] = val
+        running = (int(val, 16) & (1 << 17)) == 0
+        tag = badge("RUN", GREEN) if running else badge("ERR", RED)
+        return tag, f"Core 0 DHCSR={BOLD}{GREEN}{val}{RESET} {DIM}(S_HALT={'0' if running else '1'}){RESET}"
+
+    if line == "C000":
+        return badge("ACK", GREEN), f"Canal USB CDC pronto {DIM}(C000){RESET}"
+    if line.endswith("_OK") or line == "DBG:SWD_MODE":
+        return badge("OK", GREEN), f"{GREEN}{line}{RESET}"
+    if line.endswith("_FAIL") or line == "F003":
+        return badge("FAIL", RED), f"{RED}{line}{RESET}"
+    return badge("INFO", DIM), line
+
+
+def print_summary(summary, elapsed_s, ok):
+    status = f"{BOLD}{GREEN}VALIDADO{RESET}" if ok else f"{BOLD}{RED}FALHA{RESET}"
+    print(f"\n{BOLD}{CYAN}{'─' * 58}{RESET}")
+    print(f"  {BOLD}Resumo da Sessao{RESET}  |  Status: {status}  |  Tempo: {elapsed_s:.2f}s")
+    print(f"{BOLD}{CYAN}{'─' * 58}{RESET}")
+    for key, val in summary.items():
+        print(f"  {DIM}{key:<14}{RESET} {BOLD}{val}{RESET}")
+    print(f"{BOLD}{CYAN}{'─' * 58}{RESET}\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Dolos SWD Probe Host CLI")
+    parser.add_argument("--port", help="Porta serial (padrao: primeiro /dev/ttyACM*)")
+    parser.add_argument("--raw", action="store_true", help="Exibe linhas cruas sem formatacao")
+    args = parser.parse_args()
+
+    ports = [args.port] if args.port else sorted(glob.glob("/dev/ttyACM*"))
+    if not ports:
+        print(f"{badge('ERR', RED)} Nenhuma sonda encontrada em /dev/ttyACM*")
+        sys.exit(1)
+    port = ports[0]
+
+    try:
+        ser = serial.Serial(port, 115200, timeout=10)
+    except Exception as exc:
+        print(f"{badge('ERR', RED)} Falha ao abrir {port}: {exc}")
+        sys.exit(1)
+
+    magic = 0xAA
+    cmd_start_session = 0x04
+    arg = 0x00
+    checksum = magic ^ cmd_start_session ^ arg
+    packet = bytes([magic, cmd_start_session, arg, checksum])
+
+    print(f"\n{BOLD}{CYAN}╔════════════════════════════════════════════════════════╗{RESET}")
+    print(f"{BOLD}{CYAN}║{RESET}  {BOLD}DOLOS SWD PROBE{RESET}  {DIM}Bare-Metal Acquisition Host CLI{RESET}      {BOLD}{CYAN}║{RESET}")
+    print(f"{BOLD}{CYAN}╚════════════════════════════════════════════════════════╝{RESET}")
+    print(f"  Porta : {BOLD}{port}{RESET}   Pacote: {DIM}{packet.hex(' ').upper()}{RESET}\n")
+
+    t0 = time.monotonic()
+    ser.write(packet)
+    ser.flush()
+
+    summary = {}
+    ok = False
+    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL")
+
+    try:
+        while True:
+            raw_line = ser.readline()
+            if not raw_line:
+                print(f"{badge('TIMEOUT', RED)} Sem resposta da sonda.")
+                break
+
+            line = raw_line.decode(errors="ignore").strip()
+            if not line:
+                continue
+
+            dt_ms = (time.monotonic() - t0) * 1000.0
+            if args.raw:
+                print(f"+{dt_ms:07.1f} ms | {line}")
+            else:
+                tag, formatted = decode_line(line, summary)
+                print(f"  {DIM}+{dt_ms:07.1f} ms{RESET}  {tag:<17} {formatted}")
+
+            if "DBG:RESUME_OK" in line:
+                ok = True
+                break
+            if any(err in line for err in fail_tokens):
+                break
+    except KeyboardInterrupt:
+        print(f"\n{badge('STOP', YELLOW)} Sessao interrompida pelo usuario.")
+    finally:
+        ser.close()
+        print_summary(summary, time.monotonic() - t0, ok)
+
+
+if __name__ == "__main__":
+    main()

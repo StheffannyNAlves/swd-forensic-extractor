@@ -32,6 +32,11 @@ set(FIRMWARE_SOURCES
 add_executable(dolos ${FIRMWARE_SOURCES}
     )
 
+option(DOLOS_LCD_DEMO "Ativa pausas no LCD para demo/video" OFF)
+if(DOLOS_LCD_DEMO)
+    target_compile_definitions(dolos PRIVATE DOLOS_LCD_DEMO_HOLD_MS=1200)
+endif()
+
 target_include_directories(dolos PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/include/transport
