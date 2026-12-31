@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "app/dump_buffer.h"
+#include "hardware/sync.h"
 #include "opcodes/ipc_opcodes.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
@@ -6,6 +8,8 @@
 #include "swd/swd_proto.h"
 #include <stdbool.h>
 #include <stdio.h>
+
+uint32_t dolos_dump_buf[DOLOS_DUMP_BANKS][DOLOS_BLOCK_WORDS] __attribute__((aligned(4)));
 
 void core1_entry(void) {
     gpio_set_function(2, GPIO_FUNC_SIO);
@@ -86,6 +90,18 @@ void core1_entry(void) {
             swd_status_t st = swd_read_dlpidr(&dlpidr);
             multicore_fifo_push_blocking((uint32_t)st);
             multicore_fifo_push_blocking(dlpidr);
+            break;
+        }
+        case CMD_CORE1_READ_BLOCK: {
+            uint32_t bank = multicore_fifo_pop_blocking();
+            uint32_t addr = multicore_fifo_pop_blocking();
+            uint32_t count = multicore_fifo_pop_blocking();
+            swd_status_t st = SWD_PROTO_ERR;
+            if (bank < DOLOS_DUMP_BANKS) {
+                st = swd_mem_read_block(addr, dolos_dump_buf[bank], count);
+            }
+            __dmb();
+            multicore_fifo_push_blocking((uint32_t)st);
             break;
         }
 

@@ -1,7 +1,9 @@
 #include "core0/core0_tasks.h"
 #include "app/app.h"
+#include "app/dump_buffer.h"
 #include "bsp/board.h"
 #include "display/lcd.h"
+#include "hardware/sync.h"
 #include "hardware/watchdog.h"
 #include "opcodes/ipc_opcodes.h"
 #include "pico/multicore.h"
@@ -12,7 +14,6 @@
 #include "target/regs.h"
 #include "target/target_ctrl.h"
 #include "transport/usb_transport.h"
-
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -90,6 +91,16 @@ static swd_status_t ipc_select_target(uint32_t target_id, uint32_t *out_dpidr) {
         *out_dpidr = dpidr;
     }
     return (swd_status_t)st;
+}
+
+static swd_status_t ipc_read_block(uint32_t bank, uint32_t addr, uint32_t word_count) {
+    multicore_fifo_push_blocking(CMD_CORE1_READ_BLOCK);
+    multicore_fifo_push_blocking(bank);
+    multicore_fifo_push_blocking(addr);
+    multicore_fifo_push_blocking(word_count);
+    swd_status_t st = (swd_status_t)multicore_fifo_pop_blocking();
+    __dmb();
+    return st;
 }
 
 static swd_status_t halt_selected_core(uint32_t *out_dhcsr) {
@@ -523,6 +534,27 @@ void fsm_run() {
         }
 
         transport_send_event((const uint8_t *)"DBG:XIP_OK\r\n", 12);
+        absolute_time_t blk_t0 = get_absolute_time();
+        swd_status_t st_blk = ipc_read_block(0U, RP2040_FLASH_BASE, DOLOS_BLOCK_WORDS);
+        int64_t blk_us = absolute_time_diff_us(blk_t0, get_absolute_time());
+
+        bool match_ok = (st_blk == SWD_OK) && (dolos_dump_buf[0][0] == boot2_w0) &&
+                        (dolos_dump_buf[0][63] == boot2_crc) &&
+                        (dolos_dump_buf[0][64] == app_msp) && (dolos_dump_buf[0][65] == app_rst);
+
+        snprintf(msg, sizeof(msg), "DBG:BLK1K st=%u us=%u match=%u\r\n", (unsigned int)st_blk,
+                 (unsigned int)blk_us, match_ok ? 1U : 0U);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (!match_ok) {
+            transport_send_event((const uint8_t *)"DBG:BLK_FAIL\r\n", 14);
+            lcd_set_state(LCD_ICON_ALERT " BLK 1KB ERR");
+            lcd_set_error("MISMATCH/FAULT");
+            current_state = ERROR;
+            break;
+        }
+
+        transport_send_event((const uint8_t *)"DBG:BLK_OK\r\n", 12);
         snprintf(id_str, sizeof(id_str), "SP: 0x%08X", (unsigned int)app_msp);
         lcd_set_state(LCD_ICON_OK " FLASH READY");
         lcd_set_error(id_str);

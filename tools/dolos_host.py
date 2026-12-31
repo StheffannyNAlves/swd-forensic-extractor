@@ -118,6 +118,17 @@ def decode_line(line, summary):
         tag = badge("FLSH", GREEN) if ok_v else badge("ERR", RED)
         return tag, f"VTOR[0x10000100] MSP={BOLD}{GREEN}{msp}{RESET} Reset={BOLD}{GREEN}{rst}{RESET} {DIM}(Thumb){RESET}"
 
+
+    m = re.match(r"DBG:BLK1K st=(\d+) us=(\d+) match=(\d+)", line)
+    if m:
+        st, us, match = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        ms = us / 1000.0
+        kbs = (1000.0 / ms) if ms > 0 else 0.0
+        summary["1 KB Block"] = f"{ms:.1f} ms ({kbs:.1f} KB/s)"
+        tag = badge("BLK", GREEN) if (st == 0 and match == 1) else badge("ERR", RED)
+        return tag, f"Bloco 1 KB st={st} tempo={BOLD}{CYAN}{ms:.1f} ms{RESET} ({kbs:.1f} KB/s) match={'OK' if match else 'FAIL'}"
+
+
     if line == "C000":
         return badge("ACK", GREEN), f"Canal USB CDC pronto {DIM}(C000){RESET}"
     if line.endswith("_OK") or line == "DBG:SWD_MODE":
@@ -175,7 +186,7 @@ def main():
 
     summary = {}
     ok = False
-    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL", "DBG:XIP_FAIL")
+    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL", "DBG:XIP_FAIL", "DBG:BLK1K_FAIL")
 
     try:
         while True:
