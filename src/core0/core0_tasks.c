@@ -9,6 +9,7 @@
 #include "platform/platform_init.h"
 #include "swd/swd_phy.h"
 #include "swd/swd_proto.h"
+#include "target/regs.h"
 #include "target/target_ctrl.h"
 #include "transport/usb_transport.h"
 
@@ -38,6 +39,8 @@ typedef enum {
     DP_POWER_UP,
     MEM_PROBE,
     HALT_CORE,
+    XIP_PROBE,
+    RESUME_CORE,
     IDLE,
     ERROR,
     WATCHDOG_RESET
@@ -108,6 +111,84 @@ static swd_status_t resume_selected_core(uint32_t *out_dhcsr) {
         return st;
     }
     return ipc_mem_read32(CORTEX_REG_DHCSR, out_dhcsr);
+}
+static swd_status_t xip_ensure_ready(bool *out_cold_init, uint32_t *out_ssienr) {
+    uint32_t ssienr = 0;
+    swd_status_t st = ipc_mem_read32(RP2040_XIP_SSI_SSIENR, &ssienr);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    bool cold_init = ((ssienr & 1U) == 0U);
+    if (cold_init) {
+        uint32_t resets = 0;
+        st = ipc_mem_read32(RP2040_RESETS_RESET, &resets);
+        if (st != SWD_OK) {
+            return st;
+        }
+        st = ipc_mem_write32(RP2040_RESETS_RESET, resets & ~RP2040_RESETS_QSPI_MASK);
+        if (st != SWD_OK) {
+            return st;
+        }
+
+        uint32_t done = 0;
+        int tries = 0;
+        for (; tries < 100; tries++) {
+            st = ipc_mem_read32(RP2040_RESETS_RESET_DONE, &done);
+            if (st != SWD_OK) {
+                return st;
+            }
+            if ((done & RP2040_RESETS_QSPI_MASK) == RP2040_RESETS_QSPI_MASK) {
+                break;
+            }
+        }
+        if (tries == 100) {
+            return SWD_WAIT;
+        }
+
+        static const uint32_t qspi_ctrls[6] = {RP2040_IO_QSPI_SCLK_CTRL, RP2040_IO_QSPI_SS_CTRL,
+                                               RP2040_IO_QSPI_SD0_CTRL,  RP2040_IO_QSPI_SD1_CTRL,
+                                               RP2040_IO_QSPI_SD2_CTRL,  RP2040_IO_QSPI_SD3_CTRL};
+
+        for (int i = 0; i < 6; i++) {
+            st = ipc_mem_write32(qspi_ctrls[i], RP2040_IO_QSPI_FUNC_XIP);
+            if (st != SWD_OK) {
+                return st;
+            }
+        }
+
+        if ((st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 0U)) != SWD_OK ||
+            (st = ipc_mem_write32(RP2040_XIP_SSI_CTRLR0, RP2040_SSI_CTRLR0_STD32)) != SWD_OK ||
+            (st = ipc_mem_write32(RP2040_XIP_SSI_CTRLR1, 0U)) != SWD_OK ||
+            (st = ipc_mem_write32(RP2040_XIP_SSI_BAUDR, RP2040_SSI_BAUDR_SAFE)) != SWD_OK ||
+            (st = ipc_mem_write32(RP2040_XIP_SSI_SPI_CTRLR0, RP2040_SSI_SPI_CTRLR0_03)) != SWD_OK ||
+            (st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 1U)) != SWD_OK) {
+            return st;
+        }
+
+        st = ipc_mem_read32(RP2040_XIP_SSI_SSIENR, &ssienr);
+        if (st != SWD_OK) {
+            return st;
+        }
+    }
+
+    st = ipc_mem_write32(RP2040_XIP_CTRL_FLUSH, 1U);
+    if (st != SWD_OK) {
+        return st;
+    }
+    uint32_t xip_stat = 0;
+    st = ipc_mem_read32(RP2040_XIP_CTRL_STAT, &xip_stat);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    if (out_cold_init != NULL) {
+        *out_cold_init = cold_init;
+    }
+    if (out_ssienr != NULL) {
+        *out_ssienr = ssienr;
+    }
+    return SWD_OK;
 }
 
 void fsm_run() {
@@ -383,8 +464,74 @@ void fsm_run() {
         transport_send_event((const uint8_t *)"DBG:HALT_OK\r\n", 13);
         lcd_set_state(LCD_ICON_LOCK " DUAL HALT OK");
         lcd_set_error("C0+C1 S_HALT=1");
-        lcd_hold_ms(IDCODE_DISPLAY_HOLD_MS);
+        lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
+        current_state = XIP_PROBE;
+        break;
+    }
 
+    case XIP_PROBE: {
+        lcd_set_state(LCD_ICON_CHIP " XIP FLASH CHK");
+        lcd_set_error("PROBING SSI...");
+
+        bool cold_init = false;
+        uint32_t ssienr = 0;
+        swd_status_t st_xip = xip_ensure_ready(&cold_init, &ssienr);
+
+        snprintf(msg, sizeof(msg), "DBG:XIP_SSI mode=%s ssienr=0x%08X st=%u\r\n",
+                 cold_init ? "COLD" : "HOT", (unsigned int)ssienr, (unsigned int)st_xip);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_xip != SWD_OK || (ssienr & 1U) == 0U) {
+            transport_send_event((const uint8_t *)"DBG:XIP_FAIL\r\n", 14);
+            lcd_set_state(LCD_ICON_ALERT " XIP SSI ERR");
+            lcd_set_error("SSIENR = 0");
+            current_state = ERROR;
+            break;
+        }
+
+        uint32_t boot2_w0 = 0;
+        uint32_t boot2_crc = 0;
+        uint32_t app_msp = 0;
+        uint32_t app_rst = 0;
+
+        swd_status_t st_b0 = ipc_mem_read32(RP2040_FLASH_BASE, &boot2_w0);
+        swd_status_t st_bc = ipc_mem_read32(RP2040_FLASH_BOOT2_CRC, &boot2_crc);
+        swd_status_t st_sp = ipc_mem_read32(RP2040_FLASH_VTOR_MSP, &app_msp);
+        swd_status_t st_rs = ipc_mem_read32(RP2040_FLASH_VTOR_RESET, &app_rst);
+
+        snprintf(msg, sizeof(msg), "DBG:FLASH_BOOT2 w0=0x%08X crc=0x%08X\r\n",
+                 (unsigned int)boot2_w0, (unsigned int)boot2_crc);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        snprintf(msg, sizeof(msg), "DBG:FLASH_VTOR msp=0x%08X rst=0x%08X\r\n",
+                 (unsigned int)app_msp, (unsigned int)app_rst);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        bool boot2_ok = (boot2_w0 != 0x00000000U && boot2_w0 != 0xFFFFFFFFU &&
+                         boot2_crc != 0x00000000U && boot2_crc != 0xFFFFFFFFU);
+        bool msp_ok = (app_msp >= RP2040_SRAM_BASE && app_msp <= RP2040_SRAM_END);
+        bool rst_ok = (app_rst >= RP2040_FLASH_VTOR_MSP && app_rst < RP2040_FLASH_END &&
+                       (app_rst & 1U) == 1U);
+
+        if (st_b0 != SWD_OK || st_bc != SWD_OK || st_sp != SWD_OK || st_rs != SWD_OK || !boot2_ok ||
+            !msp_ok || !rst_ok) {
+            transport_send_event((const uint8_t *)"DBG:XIP_FAIL\r\n", 14);
+            lcd_set_state(LCD_ICON_ALERT " FLASH ERR");
+            lcd_set_error("INVALID VTOR");
+            current_state = ERROR;
+            break;
+        }
+
+        transport_send_event((const uint8_t *)"DBG:XIP_OK\r\n", 12);
+        snprintf(id_str, sizeof(id_str), "SP: 0x%08X", (unsigned int)app_msp);
+        lcd_set_state(LCD_ICON_OK " FLASH READY");
+        lcd_set_error(id_str);
+        lcd_hold_ms(IDCODE_DISPLAY_HOLD_MS);
+        current_state = RESUME_CORE;
+        break;
+    }
+
+    case RESUME_CORE: {
         uint32_t dhcsr_r1 = 0;
         swd_status_t st_rs1 = ipc_select_target(CORE1_INSTANCE_ID, NULL);
         swd_status_t st_r1 = (st_rs1 == SWD_OK) ? resume_selected_core(&dhcsr_r1) : st_rs1;
