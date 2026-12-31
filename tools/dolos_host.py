@@ -14,8 +14,6 @@ YELLOW = "\033[33m"
 CYAN = "\033[36m"
 
 
-def badge(text, color):
-    return f"{BOLD}{color}[{text}]{RESET}"
 
 
 def decode_line(line, summary):
@@ -61,7 +59,32 @@ def decode_line(line, summary):
         halted = (int(val, 16) & (1 << 17)) != 0
         tag = badge("HALT", YELLOW) if (st_w == 0 and st_r == 0 and halted) else badge("ERR", RED)
         return tag, f"Core 0 DHCSR={BOLD}{YELLOW}{val}{RESET} {DIM}(S_HALT={'1' if halted else '0'}){RESET}"
+    m = re.match(r"DBG:DLPIDR_C([01]) st=(\d+) VAL=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        core, st, raw = m.group(1), int(m.group(2)), m.group(3)
+        val_int = int(raw, 16)
+        val = f"0x{val_int:08X}"
+        expected = 0x10000001 if core == "1" else 0x00000001
+        tinst = (val_int >> 28) & 0xF
+        summary[f"C{core} DLPIDR"] = val
+        tag = badge("DP", CYAN) if (st == 0 and val_int == expected) else badge("ERR", RED)
+        return tag, f"Core {core} DLPIDR={BOLD}{CYAN}{val}{RESET} {DIM}(TINSTANCE={tinst}){RESET}"
+   
+    m = re.match(r"DBG:HALT_C([01]) st=(\d+)/(\d+) DHCSR=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        core, s1, s2, val = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4).upper()
+        summary[f"C{core} Halt"] = val
+        halted = (int(val, 16) & (1 << 17)) != 0
+        tag = badge("HALT", YELLOW) if (s1 == 0 and s2 == 0 and halted) else badge("ERR", RED)
+        return tag, f"Core {core} DHCSR={BOLD}{YELLOW}{val}{RESET} {DIM}(S_HALT={'1' if halted else '0'}){RESET}"
 
+    m = re.match(r"DBG:RESUME_C([01]) st=(\d+)/(\d+) DHCSR=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        core, s1, s2, val = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4).upper()
+        summary[f"C{core} Resume"] = val
+        running = (int(val, 16) & (1 << 17)) == 0
+        tag = badge("RUN", GREEN) if (s1 == 0 and s2 == 0 and running) else badge("ERR", RED)
+        return tag, f"Core {core} DHCSR={BOLD}{GREEN}{val}{RESET} {DIM}(S_HALT={'0' if running else '1'}){RESET}"
     m = re.match(r"DBG:RESUME st=(\d+)/(\d+)/(\d+) DHCSR=(0x[0-9A-Fa-f]+)", line)
     if m:
         val = m.group(4).upper()
@@ -88,6 +111,9 @@ def print_summary(summary, elapsed_s, ok):
         print(f"  {DIM}{key:<14}{RESET} {BOLD}{val}{RESET}")
     print(f"{BOLD}{CYAN}{'─' * 58}{RESET}\n")
 
+def badge(text, color):
+    label = f"[{text}]"
+    return f"{BOLD}{color}{label:<6}{RESET}"
 
 def main():
     parser = argparse.ArgumentParser(description="Dolos SWD Probe Host CLI")
@@ -142,8 +168,7 @@ def main():
                 print(f"+{dt_ms:07.1f} ms | {line}")
             else:
                 tag, formatted = decode_line(line, summary)
-                print(f"  {DIM}+{dt_ms:07.1f} ms{RESET}  {tag:<17} {formatted}")
-
+                print(f"  {DIM}+{dt_ms:07.1f} ms{RESET}  {tag}  {formatted}")
             if "DBG:RESUME_OK" in line:
                 ok = True
                 break

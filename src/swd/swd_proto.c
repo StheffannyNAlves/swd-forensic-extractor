@@ -269,3 +269,38 @@ swd_status_t swd_mem_write32(uint32_t addr, uint32_t val) {
 }
 
 swd_status_t swd_clean_erros(void) { return swd_write(0, DP_REG_ABORT, DP_ABORT_CLEAR_ALL); }
+
+swd_status_t swd_select_target(uint32_t target_id, uint32_t *out_dpidr) {
+    line_reset();
+    swd_write_targetsel(target_id);
+    writebit(0);
+    writebit(0);
+
+    uint32_t dpidr = 0;
+    swd_status_t st = swd_read(0, DP_REG_DPIDR, &dpidr);
+    if (st != SWD_OK) {
+        return st;
+    }
+    if (out_dpidr != NULL) {
+        *out_dpidr = dpidr;
+    }
+    if (dpidr != DPIDR_EXPECTED) {
+        return SWD_PROTO_ERR;
+    }
+    return SWD_OK;
+}
+
+swd_status_t swd_read_dlpidr(uint32_t *out_dlpidr) {
+    if (out_dlpidr == NULL) {
+        return SWD_PROTO_ERR;
+    }
+
+    swd_status_t st = swd_write(0, DP_REG_SELECT, DP_SELECT_BANK_DLPIDR);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    swd_status_t st_rd = swd_read(0, DP_REG_DLPIDR, out_dlpidr);
+    swd_status_t st_rst = swd_write(0, DP_REG_SELECT, DP_SELECT_BANK_DEFAULT);
+    return (st_rd != SWD_OK) ? st_rd : st_rst;
+}

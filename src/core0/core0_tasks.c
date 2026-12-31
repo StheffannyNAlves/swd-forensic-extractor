@@ -78,6 +78,37 @@ static swd_status_t ipc_mem_write32(uint32_t addr, uint32_t val) {
     multicore_fifo_push_blocking(val);
     return (swd_status_t)multicore_fifo_pop_blocking();
 }
+static swd_status_t ipc_select_target(uint32_t target_id, uint32_t *out_dpidr) {
+    multicore_fifo_push_blocking(CMD_CORE1_SELECT_TARGET);
+    multicore_fifo_push_blocking(target_id);
+    uint32_t st = multicore_fifo_pop_blocking();
+    uint32_t dpidr = multicore_fifo_pop_blocking();
+    if (out_dpidr != NULL) {
+        *out_dpidr = dpidr;
+    }
+    return (swd_status_t)st;
+}
+
+static swd_status_t halt_selected_core(uint32_t *out_dhcsr) {
+    swd_status_t st =
+        ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY | DHCSR_C_DEBUGEN | DHCSR_C_HALT);
+    if (st != SWD_OK) {
+        return st;
+    }
+    return ipc_mem_read32(CORTEX_REG_DHCSR, out_dhcsr);
+}
+
+static swd_status_t resume_selected_core(uint32_t *out_dhcsr) {
+    swd_status_t st = ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY | DHCSR_C_DEBUGEN);
+    if (st != SWD_OK) {
+        return st;
+    }
+    st = ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY);
+    if (st != SWD_OK) {
+        return st;
+    }
+    return ipc_mem_read32(CORTEX_REG_DHCSR, out_dhcsr);
+}
 
 void fsm_run() {
     char msg[64] = {0};
@@ -282,45 +313,96 @@ void fsm_run() {
     }
 
     case HALT_CORE: {
-        lcd_set_state(LCD_ICON_LOCK " HALTING CORE0");
-        lcd_set_error("WR DHCSR...");
+        lcd_set_state(LCD_ICON_LOCK " HALT DUAL-CORE");
+        lcd_set_error("FREEZING C1/C0..");
 
-        swd_status_t st_wr =
-            ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY | DHCSR_C_DEBUGEN | DHCSR_C_HALT);
+        uint32_t dhcsr_c1 = 0;
+        swd_status_t st_sel1 = ipc_select_target(CORE1_INSTANCE_ID, NULL);
+        uint32_t dlpidr_c1 = 0;
+        swd_status_t st_dl1 =
+            (st_sel1 == SWD_OK) ? ipc_cmd_u32(CMD_CORE1_READ_DLPIDR, &dlpidr_c1) : st_sel1;
 
-        uint32_t dhcsr = 0;
-        swd_status_t st_rd = ipc_mem_read32(CORTEX_REG_DHCSR, &dhcsr);
-
-        snprintf(msg, sizeof(msg), "DBG:HALT st_w=%u st_r=%u DHCSR=0x%08X\r\n", (unsigned int)st_wr,
-                 (unsigned int)st_rd, (unsigned int)dhcsr);
+        snprintf(msg, sizeof(msg), "DBG:DLPIDR_C1 st=%u VAL=0x%08X\r\n", (unsigned int)st_dl1,
+                 (unsigned int)dlpidr_c1);
         transport_send_event((const uint8_t *)msg, strlen(msg));
 
-        if (st_wr != SWD_OK || st_rd != SWD_OK || (dhcsr & DHCSR_S_HALT) == 0) {
+        if (st_dl1 != SWD_OK || dlpidr_c1 != 0x10000001U) {
             transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
-            lcd_set_state(LCD_ICON_ALERT " HALT FAULT");
-            lcd_set_error("S_HALT = 0");
+            lcd_set_state(LCD_ICON_ALERT " C1 DLPIDR ERR");
+            lcd_set_error("WRONG INSTANCE");
+            current_state = ERROR;
+            break;
+        }
+        swd_status_t st_h1 = (st_sel1 == SWD_OK) ? halt_selected_core(&dhcsr_c1) : st_sel1;
+
+        snprintf(msg, sizeof(msg), "DBG:HALT_C1 st=%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_sel1,
+                 (unsigned int)st_h1, (unsigned int)dhcsr_c1);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_sel1 != SWD_OK || st_h1 != SWD_OK || (dhcsr_c1 & DHCSR_S_HALT) == 0) {
+            transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
+            lcd_set_state(LCD_ICON_ALERT " C1 HALT ERR");
+            lcd_set_error("CORE1 S_HALT=0");
+            current_state = ERROR;
+            break;
+        }
+
+        uint32_t dhcsr_c0 = 0;
+        swd_status_t st_sel0 = ipc_select_target(CORE0_INSTANCE_ID, NULL);
+
+        uint32_t dlpidr_c0 = 0;
+        swd_status_t st_dl0 =
+            (st_sel0 == SWD_OK) ? ipc_cmd_u32(CMD_CORE1_READ_DLPIDR, &dlpidr_c0) : st_sel0;
+
+        snprintf(msg, sizeof(msg), "DBG:DLPIDR_C0 st=%u VAL=0x%08X\r\n", (unsigned int)st_dl0,
+                 (unsigned int)dlpidr_c0);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_dl0 != SWD_OK || dlpidr_c0 != 0x00000001U) {
+            transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
+            lcd_set_state(LCD_ICON_ALERT " C0 DLPIDR ERR");
+            lcd_set_error("WRONG INSTANCE");
+            current_state = ERROR;
+            break;
+        }
+
+        swd_status_t st_h0 = (st_sel0 == SWD_OK) ? halt_selected_core(&dhcsr_c0) : st_sel0;
+
+        snprintf(msg, sizeof(msg), "DBG:HALT_C0 st=%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_sel0,
+                 (unsigned int)st_h0, (unsigned int)dhcsr_c0);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_sel0 != SWD_OK || st_h0 != SWD_OK || (dhcsr_c0 & DHCSR_S_HALT) == 0) {
+            transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
+            lcd_set_state(LCD_ICON_ALERT " C0 HALT ERR");
+            lcd_set_error("CORE0 S_HALT=0");
             current_state = ERROR;
             break;
         }
 
         transport_send_event((const uint8_t *)"DBG:HALT_OK\r\n", 13);
-        snprintf(id_str, sizeof(id_str), "DH: 0x%08X", (unsigned int)dhcsr);
-        lcd_set_state(LCD_ICON_LOCK " CORE0 HALTED");
-        lcd_set_error(id_str);
+        lcd_set_state(LCD_ICON_LOCK " DUAL HALT OK");
+        lcd_set_error("C0+C1 S_HALT=1");
         lcd_hold_ms(IDCODE_DISPLAY_HOLD_MS);
 
-        swd_status_t st_res = ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY | DHCSR_C_DEBUGEN);
-        swd_status_t st_clr = ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY);
+        uint32_t dhcsr_r1 = 0;
+        swd_status_t st_rs1 = ipc_select_target(CORE1_INSTANCE_ID, NULL);
+        swd_status_t st_r1 = (st_rs1 == SWD_OK) ? resume_selected_core(&dhcsr_r1) : st_rs1;
 
-        uint32_t dhcsr_res = 0;
-        swd_status_t st_res_rd = ipc_mem_read32(CORTEX_REG_DHCSR, &dhcsr_res);
-
-        snprintf(msg, sizeof(msg), "DBG:RESUME st=%u/%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_res,
-                 (unsigned int)st_clr, (unsigned int)st_res_rd, (unsigned int)dhcsr_res);
+        snprintf(msg, sizeof(msg), "DBG:RESUME_C1 st=%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_rs1,
+                 (unsigned int)st_r1, (unsigned int)dhcsr_r1);
         transport_send_event((const uint8_t *)msg, strlen(msg));
 
-        if (st_res != SWD_OK || st_clr != SWD_OK || st_res_rd != SWD_OK ||
-            (dhcsr_res & DHCSR_S_HALT) != 0) {
+        uint32_t dhcsr_r0 = 0;
+        swd_status_t st_rs0 = ipc_select_target(CORE0_INSTANCE_ID, NULL);
+        swd_status_t st_r0 = (st_rs0 == SWD_OK) ? resume_selected_core(&dhcsr_r0) : st_rs0;
+
+        snprintf(msg, sizeof(msg), "DBG:RESUME_C0 st=%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_rs0,
+                 (unsigned int)st_r0, (unsigned int)dhcsr_r0);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_rs1 != SWD_OK || st_r1 != SWD_OK || (dhcsr_r1 & DHCSR_S_HALT) != 0 ||
+            st_rs0 != SWD_OK || st_r0 != SWD_OK || (dhcsr_r0 & DHCSR_S_HALT) != 0) {
             transport_send_event((const uint8_t *)"DBG:RESUME_FAIL\r\n", 17);
             lcd_set_state(LCD_ICON_ALERT " RESUME ERR");
             lcd_set_error("STILL HALTED");
@@ -329,7 +411,7 @@ void fsm_run() {
         }
 
         transport_send_event((const uint8_t *)"DBG:RESUME_OK\r\n", 15);
-        lcd_set_state(LCD_ICON_OK " CORE0 RESUMED");
+        lcd_set_state(LCD_ICON_OK " DUAL RESUMED");
         lcd_set_error("SESSION COMPLETE");
         lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
         current_state = IDLE;

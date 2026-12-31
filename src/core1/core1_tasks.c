@@ -67,6 +67,27 @@ void core1_entry(void) {
             multicore_fifo_push_blocking((uint32_t)st);
             break;
         }
+        case CMD_CORE1_SELECT_TARGET: {
+            uint32_t target_id = multicore_fifo_pop_blocking();
+            uint32_t dpidr = 0;
+            swd_status_t st = swd_select_target(target_id, &dpidr);
+            if (st == SWD_OK) {
+                st = swd_dp_power_up(NULL);
+            }
+            if (st == SWD_OK) {
+                st = swd_mem_init();
+            }
+            multicore_fifo_push_blocking((uint32_t)st);
+            multicore_fifo_push_blocking(dpidr);
+            break;
+        }
+        case CMD_CORE1_READ_DLPIDR: {
+            uint32_t dlpidr = 0;
+            swd_status_t st = swd_read_dlpidr(&dlpidr);
+            multicore_fifo_push_blocking((uint32_t)st);
+            multicore_fifo_push_blocking(dlpidr);
+            break;
+        }
 
         default:
             multicore_fifo_push_blocking(RESP_CORE1_FAIL);
