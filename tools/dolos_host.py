@@ -110,13 +110,13 @@ def decode_line(line, summary):
         running = (int(val, 16) & (1 << 17)) == 0
         tag = badge("RUN", GREEN) if running else badge("ERR", RED)
         return tag, f"Core 0 DHCSR={BOLD}{GREEN}{val}{RESET} {DIM}(S_HALT={'0' if running else '1'}){RESET}"
-    m = re.match(r"DBG:XIP_SSI mode=(\w+) ssienr=(0x[0-9A-Fa-f]+) st=(\d+)", line)
+    m = re.match(r"DBG:XIP_SSI mode=(\w+) prev=(\d+) ssienr=(0x[0-9A-Fa-f]+) st=(\d+)", line)
     if m:
-        mode, raw, st = m.group(1), m.group(2), int(m.group(3))
+        mode, prev, raw, st = m.group(1), int(m.group(2)), m.group(3), int(m.group(4))
         val = f"0x{int(raw, 16):08X}"
-        summary["XIP Mode"] = f"{mode} ({val})"
+        summary["XIP Mode"] = f"{mode} (prev={prev}, {val})"
         tag = badge("XIP", CYAN) if (st == 0 and (int(raw, 16) & 1)) else badge("ERR", RED)
-        return tag, f"XIP_SSI mode={BOLD}{mode}{RESET} SSIENR={BOLD}{CYAN}{val}{RESET} st={st}"
+        return tag, f"XIP_SSI mode={BOLD}{mode}{RESET} prev={prev} SSIENR={BOLD}{CYAN}{val}{RESET} st={st}"
 
     m = re.match(r"DBG:FLASH_BOOT2 w0=(0x[0-9A-Fa-f]+) crc=(0x[0-9A-Fa-f]+)", line)
     if m:
@@ -124,7 +124,7 @@ def decode_line(line, summary):
         crc = f"0x{int(m.group(2), 16):08X}"
         summary["Boot2 w0"] = w0
         summary["Boot2 CRC"] = crc
-        return badge("FLSH", CYAN), f"Flash[0x10000000] w0={BOLD}{CYAN}{w0}{RESET} CRC32={BOLD}{CYAN}{crc}{RESET}"
+        return badge("FLSH", CYAN), f"Flash[0x13000000] w0={BOLD}{CYAN}{w0}{RESET} CRC32={BOLD}{CYAN}{crc}{RESET}"
 
     m = re.match(r"DBG:FLASH_VTOR msp=(0x[0-9A-Fa-f]+) rst=(0x[0-9A-Fa-f]+)", line)
     if m:
@@ -134,8 +134,7 @@ def decode_line(line, summary):
         summary["Reset_Hdl"] = rst
         ok_v = (0x20000000 <= msp_i <= 0x20042000) and (0x10000100 <= rst_i < 0x10200000) and (rst_i & 1)
         tag = badge("FLSH", GREEN) if ok_v else badge("ERR", RED)
-        return tag, f"VTOR[0x10000100] MSP={BOLD}{GREEN}{msp}{RESET} Reset={BOLD}{GREEN}{rst}{RESET} {DIM}(Thumb){RESET}"
-
+        return tag, f"VTOR[0x13000100] MSP={BOLD}{GREEN}{msp}{RESET} Reset={BOLD}{GREEN}{rst}{RESET} {DIM}(Thumb){RESET}"
 
     m = re.match(r"DBG:BLK1K st=(\d+) us=(\d+) match=(\d+)", line)
     if m:

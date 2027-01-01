@@ -123,85 +123,212 @@ static swd_status_t resume_selected_core(uint32_t *out_dhcsr) {
     }
     return ipc_mem_read32(CORTEX_REG_DHCSR, out_dhcsr);
 }
-static swd_status_t xip_ensure_ready(bool *out_cold_init, uint32_t *out_ssienr) {
-    uint32_t ssienr = 0;
-    swd_status_t st = ipc_mem_read32(RP2040_XIP_SSI_SSIENR, &ssienr);
-    if (st != SWD_OK) {
-        return st;
-    }
-
-    bool cold_init = ((ssienr & 1U) == 0U);
-    if (cold_init) {
-        uint32_t resets = 0;
-        st = ipc_mem_read32(RP2040_RESETS_RESET, &resets);
-        if (st != SWD_OK) {
-            return st;
-        }
-        st = ipc_mem_write32(RP2040_RESETS_RESET, resets & ~RP2040_RESETS_QSPI_MASK);
-        if (st != SWD_OK) {
-            return st;
-        }
-
-        uint32_t done = 0;
-        int tries = 0;
-        for (; tries < 100; tries++) {
-            st = ipc_mem_read32(RP2040_RESETS_RESET_DONE, &done);
-            if (st != SWD_OK) {
-                return st;
-            }
-            if ((done & RP2040_RESETS_QSPI_MASK) == RP2040_RESETS_QSPI_MASK) {
-                break;
-            }
-        }
-        if (tries == 100) {
-            return SWD_WAIT;
-        }
-
-        static const uint32_t qspi_ctrls[6] = {RP2040_IO_QSPI_SCLK_CTRL, RP2040_IO_QSPI_SS_CTRL,
-                                               RP2040_IO_QSPI_SD0_CTRL,  RP2040_IO_QSPI_SD1_CTRL,
-                                               RP2040_IO_QSPI_SD2_CTRL,  RP2040_IO_QSPI_SD3_CTRL};
-
-        for (int i = 0; i < 6; i++) {
-            st = ipc_mem_write32(qspi_ctrls[i], RP2040_IO_QSPI_FUNC_XIP);
-            if (st != SWD_OK) {
-                return st;
-            }
-        }
-
-        if ((st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 0U)) != SWD_OK ||
-            (st = ipc_mem_write32(RP2040_XIP_SSI_CTRLR0, RP2040_SSI_CTRLR0_STD32)) != SWD_OK ||
-            (st = ipc_mem_write32(RP2040_XIP_SSI_CTRLR1, 0U)) != SWD_OK ||
-            (st = ipc_mem_write32(RP2040_XIP_SSI_BAUDR, RP2040_SSI_BAUDR_SAFE)) != SWD_OK ||
-            (st = ipc_mem_write32(RP2040_XIP_SSI_SPI_CTRLR0, RP2040_SSI_SPI_CTRLR0_03)) != SWD_OK ||
-            (st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 1U)) != SWD_OK) {
-            return st;
-        }
-
-        st = ipc_mem_read32(RP2040_XIP_SSI_SSIENR, &ssienr);
+static swd_status_t ssi_xfer_bytes(uint8_t byte_val, int count) {
+    for (int i = 0; i < count; i++) {
+        swd_status_t st = ipc_mem_write32(RP2040_XIP_SSI_DR0, (uint32_t)byte_val);
         if (st != SWD_OK) {
             return st;
         }
     }
 
-    st = ipc_mem_write32(RP2040_XIP_CTRL_FLUSH, 1U);
-    if (st != SWD_OK) {
-        return st;
+    uint32_t sr = 0;
+    int tries = 0;
+    for (; tries < 100; tries++) {
+        swd_status_t st = ipc_mem_read32(RP2040_XIP_SSI_SR, &sr);
+        if (st != SWD_OK) {
+            return st;
+        }
+        if ((sr & RP2040_SSI_SR_BUSY) == 0U) {
+            break;
+        }
     }
-    uint32_t xip_stat = 0;
-    st = ipc_mem_read32(RP2040_XIP_CTRL_STAT, &xip_stat);
-    if (st != SWD_OK) {
-        return st;
+    if (tries == 100) {
+        return SWD_WAIT;
     }
 
-    if (out_cold_init != NULL) {
-        *out_cold_init = cold_init;
-    }
-    if (out_ssienr != NULL) {
-        *out_ssienr = ssienr;
+    for (int i = 0; i < count; i++) {
+        uint32_t dummy = 0;
+        swd_status_t st = ipc_mem_read32(RP2040_XIP_SSI_DR0, &dummy);
+        if (st != SWD_OK) {
+            return st;
+        }
     }
     return SWD_OK;
 }
 
+static swd_status_t xip_exit_continuous_read(void) {
+    static const uint32_t sd_pads[4] = {RP2040_PADS_QSPI_SD0, RP2040_PADS_QSPI_SD1,
+                                        RP2040_PADS_QSPI_SD2, RP2040_PADS_QSPI_SD3};
+    uint32_t dummy = 0;
+    swd_status_t st;
+
+    if ((st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 0U)) != SWD_OK ||
+        (st = ipc_mem_read32(RP2040_XIP_SSI_SR, &dummy)) != SWD_OK ||
+        (st = ipc_mem_read32(RP2040_XIP_SSI_ICR, &dummy)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_BAUDR, RP2040_SSI_BAUDR_EXIT)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_CTRLR0, RP2040_SSI_CTRLR0_SPI8)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_SER, 1U)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 1U)) != SWD_OK) {
+        return st;
+    }
+
+    uint32_t pad_save = 0;
+    st = ipc_mem_read32(RP2040_PADS_QSPI_SD0, &pad_save);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t pad_tmp =
+        (pad_save & ~(RP2040_PADS_QSPI_OD | RP2040_PADS_QSPI_PUE | RP2040_PADS_QSPI_PDE)) |
+        RP2040_PADS_QSPI_OD | RP2040_PADS_QSPI_PDE;
+
+    st = ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_HIGH);
+    if (st != SWD_OK) {
+        return st;
+    }
+    for (int i = 0; i < 4; i++) {
+        st = ipc_mem_write32(sd_pads[i], pad_tmp);
+        if (st != SWD_OK) {
+            return st;
+        }
+    }
+    busy_wait_us(100);
+    st = ssi_xfer_bytes(0x00U, 4);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    pad_tmp = (pad_tmp & ~RP2040_PADS_QSPI_PDE) | RP2040_PADS_QSPI_PUE;
+    for (int i = 0; i < 4; i++) {
+        st = ipc_mem_write32(sd_pads[i], pad_tmp);
+        if (st != SWD_OK) {
+            return st;
+        }
+    }
+    st = ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_LOW);
+    if (st != SWD_OK) {
+        return st;
+    }
+    busy_wait_us(100);
+    st = ssi_xfer_bytes(0x00U, 4);
+    if (st != SWD_OK) {
+        return st;
+    }
+    st = ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_HIGH);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t pad_wp_hold = (pad_save & ~RP2040_PADS_QSPI_PDE) | RP2040_PADS_QSPI_PUE;
+    if ((st = ipc_mem_write32(RP2040_PADS_QSPI_SD0, pad_save)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_PADS_QSPI_SD1, pad_save)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_PADS_QSPI_SD2, pad_wp_hold)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_PADS_QSPI_SD3, pad_wp_hold)) != SWD_OK) {
+        return st;
+    }
+    busy_wait_us(100);
+
+    if ((st = ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_LOW)) != SWD_OK ||
+        (st = ssi_xfer_bytes(0xFFU, 2)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_HIGH)) != SWD_OK) {
+        return st;
+    }
+
+    if ((st = ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_LOW)) != SWD_OK ||
+        (st = ssi_xfer_bytes(RP2040_FLASH_CMD_WAKE, 1)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_HIGH)) != SWD_OK) {
+        return st;
+    }
+    busy_wait_us(100);
+
+    return ipc_mem_write32(RP2040_IO_QSPI_SS_CTRL, RP2040_IO_QSPI_SS_OUTOVER_NORMAL);
+}
+
+static swd_status_t xip_ensure_ready(uint32_t *out_ssienr_before, uint32_t *out_ssienr_after) {
+    uint32_t ssienr_before = 0;
+    swd_status_t st = ipc_mem_read32(RP2040_XIP_SSI_SSIENR, &ssienr_before);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t resets = 0;
+    st = ipc_mem_read32(RP2040_RESETS_RESET, &resets);
+    if (st != SWD_OK) {
+        return st;
+    }
+    st = ipc_mem_write32(RP2040_RESETS_RESET, resets | RP2040_RESETS_QSPI_MASK);
+    if (st != SWD_OK) {
+        return st;
+    }
+    st = ipc_mem_write32(RP2040_RESETS_RESET, resets & ~RP2040_RESETS_QSPI_MASK);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t done = 0;
+    int tries = 0;
+    for (; tries < 100; tries++) {
+        st = ipc_mem_read32(RP2040_RESETS_RESET_DONE, &done);
+        if (st != SWD_OK) {
+            return st;
+        }
+        if ((done & RP2040_RESETS_QSPI_MASK) == RP2040_RESETS_QSPI_MASK) {
+            break;
+        }
+    }
+    if (tries == 100) {
+        return SWD_WAIT;
+    }
+
+    static const uint32_t qspi_ctrls[6] = {RP2040_IO_QSPI_SCLK_CTRL, RP2040_IO_QSPI_SS_CTRL,
+                                           RP2040_IO_QSPI_SD0_CTRL,  RP2040_IO_QSPI_SD1_CTRL,
+                                           RP2040_IO_QSPI_SD2_CTRL,  RP2040_IO_QSPI_SD3_CTRL};
+    for (int i = 0; i < 6; i++) {
+        st = ipc_mem_write32(qspi_ctrls[i], RP2040_IO_QSPI_FUNC_XIP);
+        if (st != SWD_OK) {
+            return st;
+        }
+    }
+
+    st = xip_exit_continuous_read();
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    if ((st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 0U)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_CTRLR0, RP2040_SSI_CTRLR0_STD32)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_CTRLR1, 0U)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_BAUDR, RP2040_SSI_BAUDR_SAFE)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_SER, 1U)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_SPI_CTRLR0, RP2040_SSI_SPI_CTRLR0_03)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_SSI_SSIENR, 1U)) != SWD_OK) {
+        return st;
+    }
+
+    uint32_t ssienr_after = 0;
+    st = ipc_mem_read32(RP2040_XIP_SSI_SSIENR, &ssienr_after);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    if ((st = ipc_mem_write32(RP2040_XIP_CTRL_CTRL, RP2040_XIP_CTRL_DEFAULT)) != SWD_OK ||
+        (st = ipc_mem_write32(RP2040_XIP_CTRL_FLUSH, 1U)) != SWD_OK) {
+        return st;
+    }
+    uint32_t flush_done = 0;
+    st = ipc_mem_read32(RP2040_XIP_CTRL_FLUSH, &flush_done);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    if (out_ssienr_before != NULL) {
+        *out_ssienr_before = ssienr_before;
+    }
+    if (out_ssienr_after != NULL) {
+        *out_ssienr_after = ssienr_after;
+    }
+    return SWD_OK;
+}
 void fsm_run() {
     char msg[64] = {0};
     char id_str[32] = {0};
@@ -503,21 +630,13 @@ void fsm_run() {
         lcd_set_state(LCD_ICON_CHIP " XIP FLASH CHK");
         lcd_set_error("PROBING SSI...");
 
-        bool cold_init = false;
+        uint32_t ssienr_before = 0;
         uint32_t ssienr = 0;
-        swd_status_t st_xip = xip_ensure_ready(&cold_init, &ssienr);
+        swd_status_t st_xip = xip_ensure_ready(&ssienr_before, &ssienr);
 
-        snprintf(msg, sizeof(msg), "DBG:XIP_SSI mode=%s ssienr=0x%08X st=%u\r\n",
-                 cold_init ? "COLD" : "HOT", (unsigned int)ssienr, (unsigned int)st_xip);
+        snprintf(msg, sizeof(msg), "DBG:XIP_SSI mode=FORCED prev=%u ssienr=0x%08X st=%u\r\n",
+                 (unsigned int)(ssienr_before & 1U), (unsigned int)ssienr, (unsigned int)st_xip);
         transport_send_event((const uint8_t *)msg, strlen(msg));
-
-        if (st_xip != SWD_OK || (ssienr & 1U) == 0U) {
-            transport_send_event((const uint8_t *)"DBG:XIP_FAIL\r\n", 14);
-            lcd_set_state(LCD_ICON_ALERT " XIP SSI ERR");
-            lcd_set_error("SSIENR = 0");
-            current_state = ERROR;
-            break;
-        }
 
         uint32_t boot2_w0 = 0;
         uint32_t boot2_crc = 0;
@@ -554,7 +673,7 @@ void fsm_run() {
 
         transport_send_event((const uint8_t *)"DBG:XIP_OK\r\n", 12);
         absolute_time_t blk_t0 = get_absolute_time();
-        swd_status_t st_blk = ipc_read_block(0U, RP2040_FLASH_BASE, DOLOS_BLOCK_WORDS);
+        swd_status_t st_blk = ipc_read_block(0U, RP2040_FLASH_NOCACHE_BASE, DOLOS_BLOCK_WORDS);
         int64_t blk_us = absolute_time_diff_us(blk_t0, get_absolute_time());
 
         bool match_ok = (st_blk == SWD_OK) && (dolos_dump_buf[0][0] == boot2_w0) &&
