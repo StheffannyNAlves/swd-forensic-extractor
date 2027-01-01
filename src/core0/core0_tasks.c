@@ -638,16 +638,23 @@ void fsm_run() {
                  (unsigned int)(ssienr_before & 1U), (unsigned int)ssienr, (unsigned int)st_xip);
         transport_send_event((const uint8_t *)msg, strlen(msg));
 
+        if (st_xip != SWD_OK || (ssienr & 1U) == 0U) {
+            transport_send_event((const uint8_t *)"DBG:XIP_FAIL\r\n", 14);
+            lcd_set_state(LCD_ICON_ALERT " XIP SSI ERR");
+            lcd_set_error("SSIENR = 0");
+            current_state = ERROR;
+            break;
+        }
+
         uint32_t boot2_w0 = 0;
         uint32_t boot2_crc = 0;
         uint32_t app_msp = 0;
         uint32_t app_rst = 0;
 
-        swd_status_t st_b0 = ipc_mem_read32(RP2040_FLASH_BASE, &boot2_w0);
-        swd_status_t st_bc = ipc_mem_read32(RP2040_FLASH_BOOT2_CRC, &boot2_crc);
-        swd_status_t st_sp = ipc_mem_read32(RP2040_FLASH_VTOR_MSP, &app_msp);
-        swd_status_t st_rs = ipc_mem_read32(RP2040_FLASH_VTOR_RESET, &app_rst);
-
+        swd_status_t st_b0 = ipc_mem_read32(RP2040_FLASH_NOCACHE_BASE, &boot2_w0);
+        swd_status_t st_bc = ipc_mem_read32(RP2040_FLASH_NOCACHE_BOOT2_CRC, &boot2_crc);
+        swd_status_t st_sp = ipc_mem_read32(RP2040_FLASH_NOCACHE_VTOR_MSP, &app_msp);
+        swd_status_t st_rs = ipc_mem_read32(RP2040_FLASH_NOCACHE_VTOR_RESET, &app_rst);
         snprintf(msg, sizeof(msg), "DBG:FLASH_BOOT2 w0=0x%08X crc=0x%08X\r\n",
                  (unsigned int)boot2_w0, (unsigned int)boot2_crc);
         transport_send_event((const uint8_t *)msg, strlen(msg));
