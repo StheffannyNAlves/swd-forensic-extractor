@@ -34,7 +34,7 @@ static void lcd_hold_ms(uint32_t ms) {
 typedef enum {
     BOOT,
     PLATFORM_INIT,
-    TARGET_HOLD_RESET,
+    RESCUE_RESET,
     ENTER_SWD,
     READ_IDCODE,
     DP_POWER_UP,
@@ -269,22 +269,33 @@ void fsm_run() {
         lcd_set_error("AWAITING HOST...");
         transport_command_t cmd = transport_process_command();
         if (cmd == CMD_START_SESSION) {
-            current_state = TARGET_HOLD_RESET;
+            current_state = RESCUE_RESET;
         }
         break;
 
-    case TARGET_HOLD_RESET:
-        lcd_set_state(LCD_ICON_CHIP " TARGET RESET");
-        lcd_set_error("PULSE RUN LOW...");
+    case RESCUE_RESET: {
+        lcd_set_state(LCD_ICON_CHIP " RESCUE DP");
+        lcd_set_error("PSM RESET...");
 
-        target_reset_low();
-        sleep_ms(10);
+        uint32_t rescue_dpidr = 0;
+        swd_status_t st = ipc_cmd_u32(CMD_CORE1_RESCUE_RESET, &rescue_dpidr);
 
-        target_reset_high();
-        busy_wait_us(1000);
+        snprintf(msg, sizeof(msg), "DBG:RESCUE st=%u DPIDR=0x%08X\r\n", (unsigned int)st,
+                 (unsigned int)rescue_dpidr);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
 
-        current_state = ENTER_SWD;
+        if (st != SWD_OK) {
+            transport_send_event((const uint8_t *)"DBG:RESCUE_FAIL\r\n", 17);
+            lcd_set_state(LCD_ICON_ALERT " RESCUE ERR");
+            lcd_set_error("DP RESET FAIL");
+            current_state = ERROR;
+        } else {
+            transport_send_event((const uint8_t *)"DBG:RESCUE_OK\r\n", 15);
+            busy_wait_us(1000);
+            current_state = ENTER_SWD;
+        }
         break;
+    }
 
     case ENTER_SWD:
         lcd_set_state(LCD_ICON_LINK " SWD v2 WAKE");
@@ -388,7 +399,15 @@ void fsm_run() {
                  (unsigned int)rom_magic);
         transport_send_event((const uint8_t *)msg, strlen(msg));
 
-        if (st_cpu != SWD_OK || st_rom != SWD_OK) {
+        uint32_t chip_reset = 0;
+        swd_status_t st_chip_rst = ipc_mem_read32(RP2040_CHIP_RESET, &chip_reset);
+        unsigned int had_psm = ((chip_reset & RP2040_CHIP_RESET_HAD_PSM_RESTART) != 0U) ? 1U : 0U;
+
+        snprintf(msg, sizeof(msg), "DBG:CHIP_RESET st=%u VAL=0x%08X HAD_PSM_RESTART=%u\r\n",
+                 (unsigned int)st_chip_rst, (unsigned int)chip_reset, had_psm);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
+        if (st_cpu != SWD_OK || st_rom != SWD_OK || st_chip_rst != SWD_OK) {
             transport_send_event((const uint8_t *)"DBG:MEM_FAIL\r\n", 14);
             lcd_set_state(LCD_ICON_ALERT " AHB READ ERR");
             lcd_set_error("MEM ACCESS ERR");
@@ -623,9 +642,6 @@ void fsm_run() {
         lcd_set_error("RECOVERING...");
         transport_set_watchdog_flag();
         current_state = PLATFORM_INIT;
-        break;
-
-    default:
         break;
     }
 }

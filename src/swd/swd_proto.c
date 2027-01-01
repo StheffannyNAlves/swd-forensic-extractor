@@ -337,3 +337,71 @@ swd_status_t swd_mem_read_block(uint32_t addr, uint32_t *out_buf, uint32_t word_
     swd_status_t st_rst = swd_write(1, AP_REG_CSW, AP_CSW_WORD_NO_INC);
     return (st != SWD_OK) ? st : st_rst;
 }
+
+swd_status_t swd_rescue_reset(uint32_t *out_dpidr) {
+    line_reset();
+    swd_wake_dormant();
+    line_reset();
+
+    swd_write_targetsel(RESCUE_INSTANCE_ID);
+
+    writebit(0);
+    writebit(0);
+
+    uint32_t dpidr = 0;
+    swd_status_t st = swd_read(0, DP_REG_DPIDR, &dpidr);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    if (out_dpidr != NULL) {
+        *out_dpidr = dpidr;
+    }
+
+    st = swd_clean_erros();
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(0, DP_REG_SELECT, DP_SELECT_BANK_DEFAULT);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(0, DP_REG_CTRL_STAT, CDBGPWRUPREQ);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t ctrl_stat = 0;
+    int tries = 0;
+    for (; tries < 100; tries++) {
+        st = swd_read(0, DP_REG_CTRL_STAT, &ctrl_stat);
+        if (st != SWD_OK) {
+            return st;
+        }
+        if ((ctrl_stat & CDBGPWRUPACK) != 0U) {
+            break;
+        }
+    }
+    if (tries == 100) {
+        return SWD_WAIT;
+    }
+
+    st = swd_write(0, DP_REG_CTRL_STAT, 0x00000000U);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    for (tries = 0; tries < 100; tries++) {
+        st = swd_read(0, DP_REG_CTRL_STAT, &ctrl_stat);
+        if (st != SWD_OK) {
+            return st;
+        }
+        if ((ctrl_stat & CDBGPWRUPACK) == 0U) {
+            return SWD_OK;
+        }
+    }
+
+    return SWD_WAIT;
+}

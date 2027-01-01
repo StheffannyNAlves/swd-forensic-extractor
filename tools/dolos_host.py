@@ -45,6 +45,24 @@ def decode_line(line, summary):
         tag = badge("OK", GREEN) if st == 0 else badge("ERR", RED)
         return tag, f"CPUID st={st} VAL={BOLD}{CYAN}{val}{RESET} {DIM}(Cortex-M0+ r0p1){RESET}"
 
+    m = re.match(r"DBG:RESCUE st=(\d+) DPIDR=(0x[0-9A-Fa-f]+)", line)
+    if m:
+        st, val = int(m.group(1)), m.group(2).upper()
+        summary["Rescue DPIDR"] = val
+        tag = badge("RST", CYAN) if st == 0 else badge("ERR", RED)
+        return tag, f"Rescue DP st={st} DPIDR={BOLD}{CYAN}{val}{RESET}"
+
+    m = re.match(r"DBG:CHIP_RESET st=(\d+) VAL=(0x[0-9A-Fa-f]+) HAD_PSM_RESTART=(\d+)", line)
+    if m:
+        st, val, had_psm = int(m.group(1)), m.group(2).upper(), int(m.group(3))
+        summary["CHIP_RESET"] = f"{val} (HAD_PSM={had_psm})"
+        tag = badge("OK", GREEN) if (st == 0 and had_psm == 1) else badge("WARN", YELLOW)
+        if st != 0:
+            tag = badge("ERR", RED)
+        return tag, f"CHIP_RESET st={st} VAL={BOLD}{CYAN}{val}{RESET} {DIM}(HAD_PSM_RESTART={had_psm}){RESET}"
+
+
+
     m = re.match(r"DBG:BOOTROM st=(\d+) VAL=(0x[0-9A-Fa-f]+)", line)
     if m:
         st, val = int(m.group(1)), m.group(2).upper()
@@ -186,7 +204,7 @@ def main():
 
     summary = {}
     ok = False
-    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL", "DBG:XIP_FAIL", "DBG:BLK1K_FAIL")
+    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL", "DBG:XIP_FAIL", "DBG:BLK1K_FAIL", "DBG:RESCUE_FAIL")
 
     try:
         while True:

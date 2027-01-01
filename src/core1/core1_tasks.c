@@ -105,6 +105,14 @@ void core1_entry(void) {
             break;
         }
 
+        case CMD_CORE1_RESCUE_RESET: {
+            uint32_t dpidr = 0;
+            swd_status_t st = swd_rescue_reset(&dpidr);
+            multicore_fifo_push_blocking((uint32_t)st);
+            multicore_fifo_push_blocking(dpidr);
+            break;
+        }
+
         default:
             multicore_fifo_push_blocking(RESP_CORE1_FAIL);
             break;

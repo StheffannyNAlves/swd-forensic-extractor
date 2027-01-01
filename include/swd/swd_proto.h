@@ -31,6 +31,8 @@ extern "C" {
 #define DPIDR_EXPECTED 0x0BC12477U
 #define AP_CSW_WORD_NO_INC 0x23000002U
 #define AP_CSW_WORD_INC 0x23000012U
+#define CDBGPWRUPREQ 0x10000000U
+#define CDBGPWRUPACK 0x20000000U
 
 typedef enum { SWD_OK = 0, SWD_WAIT, SWD_FAULT, SWD_PARITY_ERR, SWD_PROTO_ERR } swd_status_t;
 
@@ -48,6 +50,7 @@ swd_status_t swd_mem_write32(uint32_t addr, uint32_t val);
 swd_status_t swd_select_target(uint32_t target_id, uint32_t *out_dpidr);
 swd_status_t swd_mem_read_block(uint32_t addr, uint32_t *out_buf, uint32_t word_count);
 swd_status_t swd_clean_erros(void);
+swd_status_t swd_rescue_reset(uint32_t *out_dpidr);
 uint32_t swd_read_idcode(void);
 
 void swd_wake_dormant(void);
