@@ -182,7 +182,7 @@ void swd_wake_dormant(void) {
 }
 
 swd_status_t swd_dp_power_up(uint32_t *out_ctrl_stat) {
-    swd_status_t st = swd_write(0, DP_REG_ABORT, 0x0000001EU);
+    swd_status_t st = swd_clean_erros();
     if (st != SWD_OK) {
         return st;
     }
@@ -238,7 +238,7 @@ swd_status_t swd_mem_init(void) {
         return st;
     }
 
-    return swd_write(1, AP_REG_CSW, 0x23000002U);
+    return swd_write(1, AP_REG_CSW, AP_CSW_WORD_NO_INC);
 }
 
 swd_status_t swd_mem_read32(uint32_t addr, uint32_t *out_val) {
@@ -266,4 +266,142 @@ swd_status_t swd_mem_write32(uint32_t addr, uint32_t val) {
     }
 
     return swd_write(1, AP_REG_DRW, val);
+}
+
+swd_status_t swd_clean_erros(void) { return swd_write(0, DP_REG_ABORT, DP_ABORT_CLEAR_ALL); }
+
+swd_status_t swd_select_target(uint32_t target_id, uint32_t *out_dpidr) {
+    line_reset();
+    swd_write_targetsel(target_id);
+    writebit(0);
+    writebit(0);
+
+    uint32_t dpidr = 0;
+    swd_status_t st = swd_read(0, DP_REG_DPIDR, &dpidr);
+    if (st != SWD_OK) {
+        return st;
+    }
+    if (out_dpidr != NULL) {
+        *out_dpidr = dpidr;
+    }
+    if (dpidr != DPIDR_EXPECTED) {
+        return SWD_PROTO_ERR;
+    }
+    return SWD_OK;
+}
+
+swd_status_t swd_read_dlpidr(uint32_t *out_dlpidr) {
+    if (out_dlpidr == NULL) {
+        return SWD_PROTO_ERR;
+    }
+
+    swd_status_t st = swd_write(0, DP_REG_SELECT, DP_SELECT_BANK_DLPIDR);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    swd_status_t st_rd = swd_read(0, DP_REG_DLPIDR, out_dlpidr);
+    swd_status_t st_rst = swd_write(0, DP_REG_SELECT, DP_SELECT_BANK_DEFAULT);
+    return (st_rd != SWD_OK) ? st_rd : st_rst;
+}
+swd_status_t swd_mem_read_block(uint32_t addr, uint32_t *out_buf, uint32_t word_count) {
+    if (out_buf == NULL || (addr & 0x3U) != 0U || word_count == 0U || word_count > 256U ||
+        ((addr & 0x3FFU) + (word_count * 4U)) > 0x400U) {
+        return SWD_PROTO_ERR;
+    }
+
+    swd_status_t st = swd_write(0, DP_REG_SELECT, DP_SELECT_BANK_DEFAULT);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(1, AP_REG_CSW, AP_CSW_WORD_INC);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(1, AP_REG_TAR, addr);
+    if (st == SWD_OK) {
+        uint32_t dummy = 0;
+        st = swd_read(1, AP_REG_DRW, &dummy);
+    }
+
+    for (uint32_t i = 0; st == SWD_OK && i < (word_count - 1U); i++) {
+        st = swd_read(1, AP_REG_DRW, &out_buf[i]);
+    }
+
+    if (st == SWD_OK) {
+        st = swd_read(0, DP_REG_RDBUFF, &out_buf[word_count - 1U]);
+    }
+
+    swd_status_t st_rst = swd_write(1, AP_REG_CSW, AP_CSW_WORD_NO_INC);
+    return (st != SWD_OK) ? st : st_rst;
+}
+
+swd_status_t swd_rescue_reset(uint32_t *out_dpidr) {
+    line_reset();
+    swd_wake_dormant();
+    line_reset();
+
+    swd_write_targetsel(RESCUE_INSTANCE_ID);
+
+    writebit(0);
+    writebit(0);
+
+    uint32_t dpidr = 0;
+    swd_status_t st = swd_read(0, DP_REG_DPIDR, &dpidr);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    if (out_dpidr != NULL) {
+        *out_dpidr = dpidr;
+    }
+
+    st = swd_clean_erros();
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(0, DP_REG_SELECT, DP_SELECT_BANK_DEFAULT);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    st = swd_write(0, DP_REG_CTRL_STAT, CDBGPWRUPREQ);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    uint32_t ctrl_stat = 0;
+    int tries = 0;
+    for (; tries < 100; tries++) {
+        st = swd_read(0, DP_REG_CTRL_STAT, &ctrl_stat);
+        if (st != SWD_OK) {
+            return st;
+        }
+        if ((ctrl_stat & CDBGPWRUPACK) != 0U) {
+            break;
+        }
+    }
+    if (tries == 100) {
+        return SWD_WAIT;
+    }
+
+    st = swd_write(0, DP_REG_CTRL_STAT, 0x00000000U);
+    if (st != SWD_OK) {
+        return st;
+    }
+
+    for (tries = 0; tries < 100; tries++) {
+        st = swd_read(0, DP_REG_CTRL_STAT, &ctrl_stat);
+        if (st != SWD_OK) {
+            return st;
+        }
+        if ((ctrl_stat & CDBGPWRUPACK) == 0U) {
+            return SWD_OK;
+        }
+    }
+
+    return SWD_WAIT;
 }

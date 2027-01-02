@@ -97,6 +97,24 @@ jobs:
           echo "Formatação OK"
 
 
+  host-tests:
+    name: Host Unit Tests (C)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Compilar e rodar test_error_policy
+        run: |
+          gcc -Wall -Wextra -Werror -std=c11 -Iinclude \
+            tests/test_error_policy.c src/app/error_policy.c \
+            -o /tmp/test_error_policy
+          /tmp/test_error_policy
+
+
 # FASE 3 — Descomentar quando tools/receiver.py existir
 
 #  python-tests:

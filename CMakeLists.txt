@@ -24,6 +24,7 @@ set(FIRMWARE_SOURCES
     src/swd/swd_proto.c
     src/swd/swd_phy.S
     src/app/app.c
+    src/app/error_policy.c
     src/display/lcd.c
     src/core1/core1_tasks.c
     src/core0/core0_tasks.c
@@ -31,6 +32,11 @@ set(FIRMWARE_SOURCES
 
 add_executable(dolos ${FIRMWARE_SOURCES}
     )
+
+option(DOLOS_LCD_DEMO "Ativa pausas no LCD para demo/video" OFF)
+if(DOLOS_LCD_DEMO)
+    target_compile_definitions(dolos PRIVATE DOLOS_LCD_DEMO_HOLD_MS=1200)
+endif()
 
 target_include_directories(dolos PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include

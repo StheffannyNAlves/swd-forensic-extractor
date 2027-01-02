@@ -3,6 +3,7 @@
 #include "hardware/i2c.h"
 #include "pico/stdlib.h"
 #include <stdio.h>
+#include <string.h>
 
 #define I2C_PORT i2c0
 #define SDA_PIN 4
@@ -56,13 +57,30 @@ void lcd_bus_init(void) {
     gpio_pull_up(SCL_PIN);
 }
 
+static char last_line0[17] = {0};
+static char last_line1[17] = {0};
+
+static const uint8_t icon_alert[8] = {0b00100, 0b00100, 0b01010, 0b01010,
+                                      0b11011, 0b10001, 0b11111, 0b00000};
+static const uint8_t icon_ok[8] = {0b00000, 0b00001, 0b00011, 0b10110,
+                                   0b11100, 0b01000, 0b00000, 0b00000};
+static const uint8_t icon_lock[8] = {0b01110, 0b10001, 0b10001, 0b11111,
+                                     0b11011, 0b11011, 0b11111, 0b00000};
+static const uint8_t icon_bolt[8] = {0b00010, 0b00110, 0b01100, 0b11111,
+                                     0b00110, 0b01100, 0b01000, 0b00000};
+static const uint8_t icon_chip[8] = {0b01010, 0b11111, 0b10001, 0b10101,
+                                     0b10001, 0b11111, 0b01010, 0b00000};
+static const uint8_t icon_link[8] = {0b00010, 0b11111, 0b00010, 0b00000,
+                                     0b01000, 0b11111, 0b01000, 0b00000};
+static const uint8_t icon_box[8] = {0b11111, 0b10001, 0b10001, 0b10001,
+                                    0b10001, 0b10001, 0b11111, 0b00000};
+
 void lcd_clear(void) {
     lcd_send_byte(LCD_CLEARDISPLAY, 0);
     sleep_ms(2);
+    last_line0[0] = '\0';
+    last_line1[0] = '\0';
 }
-
-static const uint8_t custom_alert_icon[8] = {0b00100, 0b00100, 0b01010, 0b01010,
-                                             0b11011, 0b10001, 0b11111, 0b00000};
 
 void lcd_create_char(uint8_t index, const uint8_t *charmap) {
     index &= 0x7;
@@ -70,6 +88,10 @@ void lcd_create_char(uint8_t index, const uint8_t *charmap) {
     for (int i = 0; i < 8; i++) {
         lcd_send_byte(charmap[i], LCD_CHARACTER);
     }
+}
+void lcd_set_cursor(int line, int position) {
+    int val = (line == 0) ? 0x80 + position : 0xC0 + position;
+    lcd_send_byte(val, 0);
 }
 
 void lcd_init(void) {
@@ -86,12 +108,15 @@ void lcd_init(void) {
     lcd_send_byte(LCD_DISPLAYCONTROL | LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF, 0);
     lcd_clear();
     lcd_send_byte(LCD_ENTRYMODESET | LCD_ENTRYLEFT | LCD_ENTRYSHIFTDECREMENT, 0);
-    lcd_create_char(0, custom_alert_icon);
-}
 
-void lcd_set_cursor(int line, int position) {
-    int val = (line == 0) ? 0x80 + position : 0xC0 + position;
-    lcd_send_byte(val, 0);
+    lcd_create_char(1, icon_alert);
+    lcd_create_char(2, icon_ok);
+    lcd_create_char(3, icon_lock);
+    lcd_create_char(4, icon_bolt);
+    lcd_create_char(5, icon_chip);
+    lcd_create_char(6, icon_link);
+    lcd_create_char(7, icon_box);
+    lcd_set_cursor(0, 0);
 }
 
 void lcd_char(char val) { lcd_send_byte(val, 1); }
@@ -104,14 +129,35 @@ void lcd_string(const char *s) {
 
 void lcd_set_state(const char *state_name) {
     char buffer[17];
-    snprintf(buffer, sizeof(buffer), "%-16s", state_name);
+    snprintf(buffer, sizeof(buffer), "%-16.16s", state_name);
+    if (strcmp(buffer, last_line0) == 0) {
+        return;
+    }
+    memcpy(last_line0, buffer, sizeof(last_line0));
     lcd_set_cursor(0, 0);
     lcd_string(buffer);
 }
 
 void lcd_set_error(const char *error_code) {
     char buffer[17];
-    snprintf(buffer, sizeof(buffer), "%-16s", error_code);
+    snprintf(buffer, sizeof(buffer), "%-16.16s", error_code);
+    if (strcmp(buffer, last_line1) == 0) {
+        return;
+    }
+    memcpy(last_line1, buffer, sizeof(last_line1));
     lcd_set_cursor(1, 0);
     lcd_string(buffer);
+}
+
+void lcd_set_progress(uint8_t percent) {
+    if (percent > 100) {
+        percent = 100;
+    }
+    uint8_t filled = (uint8_t)((percent * 11U) / 100U);
+    char bar[17];
+    for (uint8_t i = 0; i < 11; i++) {
+        bar[i] = (i < filled) ? (char)0xFF : '\x07';
+    }
+    snprintf(bar + 11, sizeof(bar) - 11, " %3u%%", (unsigned int)percent);
+    lcd_set_error(bar);
 }

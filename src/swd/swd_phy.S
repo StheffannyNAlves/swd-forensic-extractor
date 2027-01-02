@@ -4,6 +4,7 @@
 
     .set DOLOS_PIN_SWCLK, 2
     .set DOLOS_PIN_SWDIO, 3
+    .set SWD_HALF_PERIOD, 200
 
     .global swd_phy_init
     .type swd_phy_init, %function
@@ -49,13 +50,13 @@ writebit:
     STR r4, [r1, #0x14]
     STR r5, [r1, #0x18]
 
-    MOVS r4, #200
+    MOVS r4, #SWD_HALF_PERIOD
 1:  SUBS r4, r4, #1
     BNE 1b
 
     STR r2, [r1, #0x14]
 
-    MOVS r4, #200
+    MOVS r4, #SWD_HALF_PERIOD
 2:  SUBS r4, r4, #1
     BNE 2b
 
@@ -74,7 +75,7 @@ readbit:
     STR r3, [r1, #0x28]
     STR r2, [r1, #0x18]
 
-    MOVS r4, #200
+    MOVS r4, #SWD_HALF_PERIOD
 1:  SUBS r4, r4, #1
     BNE 1b
 
@@ -85,15 +86,11 @@ readbit:
 
     STR r2, [r1, #0x14]
 
-    MOVS r4, #200
+    MOVS r4, #SWD_HALF_PERIOD
 2:  SUBS r4, r4, #1
     BNE 2b
 
     STR r2, [r1, #0x18]
-
-    MOVS r4, #200
-3:  SUBS r4, r4, #1
-    BNE 3b
 
     POP {r4, pc}
     .ltorg
@@ -105,17 +102,18 @@ turnaround_host_to_target:
     MOVS r4, #(1 << DOLOS_PIN_SWCLK)
 
     STR  r2, [r1, #0x28]
+    STR  r4, [r1, #0x18]
 
-    STR  r4, [r1, #0x14]
-    MOVS r5, #200
+    MOVS r5, #SWD_HALF_PERIOD
 1:  SUBS r5, r5, #1
     BNE  1b
 
-    STR  r4, [r1, #0x18]
-    MOVS r5, #200
+    STR  r4, [r1, #0x14]
+    MOVS r5, #SWD_HALF_PERIOD
 2:  SUBS r5, r5, #1
     BNE  2b
 
+    STR  r4, [r1, #0x18]
     POP  {r4, r5, pc}
     .ltorg
 
@@ -125,16 +123,18 @@ turnaround_target_to_host:
     MOVS r2, #(1 << DOLOS_PIN_SWDIO)
     MOVS r4, #(1 << DOLOS_PIN_SWCLK)
 
-    STR  r4, [r1, #0x14]
-    MOVS r5, #200
+    STR  r4, [r1, #0x18]
+
+    MOVS r5, #SWD_HALF_PERIOD
 1:  SUBS r5, r5, #1
     BNE  1b
 
-    STR  r4, [r1, #0x18]
-    MOVS r5, #200
+    STR  r4, [r1, #0x14]
+    MOVS r5, #SWD_HALF_PERIOD
 2:  SUBS r5, r5, #1
     BNE  2b
 
+    STR  r4, [r1, #0x18]
     STR  r2, [r1, #0x24]
 
     POP  {r4, r5, pc}

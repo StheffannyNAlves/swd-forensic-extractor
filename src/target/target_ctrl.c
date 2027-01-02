@@ -9,21 +9,17 @@
 
 void target_ctrl_init(void) {
     gpio_init(PIN_TARGET_RUN);
+    gpio_disable_pulls(PIN_TARGET_RUN);
     gpio_init(PIN_RST);
     gpio_init(PIN_PROBE_LED);
 
-    GPIO_OE_SET = (1 << PIN_TARGET_RUN | 1 << PIN_PROBE_LED | 1 << PIN_RST);
-    GPIO_OUT_CLR = (1 << PIN_TARGET_RUN);
-    GPIO_OUT_SET = (1 << PIN_RST);
-    GPIO_OUT_CLR = (1 << PIN_PROBE_LED);
+    GPIO_OE_SET = (1u << PIN_PROBE_LED | 1u << PIN_RST);
+    GPIO_OUT_SET = (1u << PIN_RST);
+    GPIO_OUT_CLR = (1u << PIN_PROBE_LED);
 }
 
 void target_reset_low(void) {
-    GPIO_OUT_CLR = (1 << PIN_TARGET_RUN);
-    GPIO_OUT_CLR = (1 << PIN_PROBE_LED);
-}
-
-void target_reset_high(void) {
-    GPIO_OUT_SET = (1 << PIN_TARGET_RUN);
-    GPIO_OUT_SET = (1 << PIN_PROBE_LED);
+    GPIO_OUT_CLR = (1u << PIN_TARGET_RUN);
+    GPIO_OE_SET = (1u << PIN_TARGET_RUN);
+    GPIO_OUT_CLR = (1u << PIN_PROBE_LED);
 }

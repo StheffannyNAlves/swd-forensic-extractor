@@ -7,8 +7,8 @@
 
 static void configure_run_pin(void) {
     gpio_init(PIN_TARGET_RUN);
-    gpio_set_dir(PIN_TARGET_RUN, GPIO_OUT);
-    gpio_put(PIN_TARGET_RUN, TARGET_IN_RESET);
+    gpio_set_dir(PIN_TARGET_RUN, GPIO_IN);
+    gpio_disable_pulls(PIN_TARGET_RUN);
 }
 
 static void configure_led(void) {
