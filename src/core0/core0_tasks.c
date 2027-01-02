@@ -1,6 +1,8 @@
 #include "core0/core0_tasks.h"
 #include "app/app.h"
 #include "app/dump_buffer.h"
+#include "app/error_policy.h"
+#include "app/probe_state.h"
 #include "bsp/board.h"
 #include "display/lcd.h"
 #include "hardware/sync.h"
@@ -19,10 +21,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#define IDCODE_DISPLAY_HOLD_MS 5000
 #ifndef DOLOS_LCD_DEMO_HOLD_MS
 #define DOLOS_LCD_DEMO_HOLD_MS 0
 #endif
+#define DOLOS_LCD_ERROR_HOLD_MS 2500
 
 static void lcd_hold_ms(uint32_t ms) {
     for (uint32_t elapsed = 0; elapsed < ms; elapsed += 10) {
@@ -31,28 +33,48 @@ static void lcd_hold_ms(uint32_t ms) {
     }
 }
 
-typedef enum {
-    BOOT,
-    PLATFORM_INIT,
-    RESCUE_RESET,
-    ENTER_SWD,
-    READ_IDCODE,
-    DP_POWER_UP,
-    MEM_PROBE,
-    HALT_CORE,
-    XIP_PROBE,
-    IDLE,
-    ERROR,
-    WATCHDOG_RESET
-} fsm_state;
-
-fsm_state current_state = BOOT;
+static probe_state_t probe_state = {.fsm = BOOT};
 bool is_lcd_ready = false;
-static bool target_contained = false;
+static char last_err_title[17] = LCD_ICON_ALERT " SYSTEM HALT " LCD_ICON_ALERT;
+static char last_err_detail[17] = "FATAL FAULT";
 
 static void contain_target_on_error(void) {
-    if (!target_contained) {
-        target_reset_low();
+    if (!probe_state.target_contained) {
+        transport_send_event((const uint8_t *)"DBG:TARGET_UNCONTAINED\r\n", 24);
+    }
+}
+
+static void on_error_policy_log(const char *code_str, error_severity_t severity,
+                                error_action_t action) {
+    char err_msg[80] = {0};
+    snprintf(err_msg, sizeof(err_msg), "DBG:ERR code=%s sev=%s act=%s lut=%s\r\n", code_str,
+             error_severity_str(severity), error_action_str(action), ERROR_POLICY_LUT_VERSION);
+    transport_send_event((const uint8_t *)err_msg, strlen(err_msg));
+}
+
+static void handle_fsm_error(dolos_error_code_t code, const char *lcd_title,
+                             const char *lcd_detail) {
+    const error_hooks_t hooks = {contain_target_on_error, on_error_policy_log};
+    error_decision_t d = error_policy((uint16_t)code, &hooks);
+    probe_state.last_error_code = (uint16_t)code;
+
+    if (!probe_state.target_contained) {
+        snprintf(last_err_title, sizeof(last_err_title), LCD_ICON_ALERT " %.4s TARGET", d.code_str);
+        snprintf(last_err_detail, sizeof(last_err_detail), "UNCONTAINED");
+    } else {
+        const char *title = (lcd_title != NULL) ? lcd_title : (LCD_ICON_ALERT " FATAL ERR");
+        const char *detail = (lcd_detail != NULL) ? lcd_detail : d.code_str;
+        snprintf(last_err_title, sizeof(last_err_title), "%.16s", title);
+        snprintf(last_err_detail, sizeof(last_err_detail), "%.16s", detail);
+    }
+
+    if (is_lcd_ready) {
+        lcd_set_state(last_err_title);
+        lcd_set_error(last_err_detail);
+    }
+
+    if (d.action == ACTION_ABORT || d.action == ACTION_FATAL_HALT) {
+        probe_state.fsm = d.next_state;
     }
 }
 
@@ -107,6 +129,20 @@ static swd_status_t ipc_read_block(uint32_t bank, uint32_t addr, uint32_t word_c
     swd_status_t st = (swd_status_t)multicore_fifo_pop_blocking();
     __dmb();
     return st;
+}
+
+static bool safe_ipc_read_block(probe_state_t *state, uint32_t bank, uint32_t addr,
+                                uint32_t word_count, swd_status_t *out_status) {
+    if (state == NULL || !state->safe_read_locked) {
+        handle_fsm_error(ERR_F001, LCD_ICON_ALERT " SAFE-READ ERR", "LOCK VIOLATION");
+        return false;
+    }
+
+    swd_status_t st = ipc_read_block(bank, addr, word_count);
+    if (out_status != NULL) {
+        *out_status = st;
+    }
+    return true;
 }
 
 static swd_status_t halt_selected_core(uint32_t *out_dhcsr) {
@@ -327,12 +363,12 @@ static swd_status_t xip_ensure_ready(uint32_t *out_ssienr_before, uint32_t *out_
 void fsm_run() {
     char msg[64] = {0};
     char id_str[32] = {0};
-    switch (current_state) {
+    switch (probe_state.fsm) {
     case BOOT:
         if (watchdog_caused_reboot()) {
-            current_state = WATCHDOG_RESET;
+            probe_state.fsm = WATCHDOG_RESET;
         } else {
-            current_state = PLATFORM_INIT;
+            probe_state.fsm = PLATFORM_INIT;
         }
         break;
 
@@ -348,7 +384,7 @@ void fsm_run() {
                 transport_send_event((const uint8_t *)"DBG:CORE1_OK\r\n", 14);
             } else {
                 transport_send_event((const uint8_t *)"DBG:CORE1_FAIL\r\n", 16);
-                current_state = ERROR;
+                handle_fsm_error(ERR_F001, LCD_ICON_ALERT " CRITICAL ERR", "CORE1 FAIL");
                 break;
             }
             core1_checked = true;
@@ -366,9 +402,7 @@ void fsm_run() {
         }
 
         if (!platform_init()) {
-            lcd_set_state(LCD_ICON_ALERT " CRITICAL ERR");
-            lcd_set_error("PLATFORM FAIL");
-            current_state = ERROR;
+            handle_fsm_error(ERR_F001, LCD_ICON_ALERT " CRITICAL ERR", "PLATFORM FAIL");
             break;
         }
 
@@ -382,7 +416,8 @@ void fsm_run() {
         }
 
         timeout = nil_time;
-        current_state = IDLE;
+        probe_state_reset_session(&probe_state);
+        probe_state.fsm = IDLE;
         break;
 
     case IDLE:
@@ -390,8 +425,8 @@ void fsm_run() {
         lcd_set_error("AWAITING HOST...");
         transport_command_t cmd = transport_process_command();
         if (cmd == CMD_START_SESSION) {
-            target_contained = false;
-            current_state = RESCUE_RESET;
+            probe_state_reset_session(&probe_state);
+            probe_state.fsm = RESCUE_RESET;
         }
         break;
 
@@ -407,16 +442,13 @@ void fsm_run() {
         transport_send_event((const uint8_t *)msg, strlen(msg));
 
         if (st != SWD_OK) {
-            contain_target_on_error();
             transport_send_event((const uint8_t *)"DBG:RESCUE_FAIL\r\n", 17);
-            lcd_set_state(LCD_ICON_ALERT " RESCUE ERR");
-            lcd_set_error("RUN HELD LOW");
-            current_state = ERROR;
+            handle_fsm_error(ERR_S004, LCD_ICON_ALERT " RESCUE ERR", "DP RESET FAIL");
         } else {
-            target_contained = true;
+            probe_state.target_contained = true;
             transport_send_event((const uint8_t *)"DBG:RESCUE_OK\r\n", 15);
             busy_wait_us(1000);
-            current_state = ENTER_SWD;
+            probe_state.fsm = ENTER_SWD;
         }
         break;
     }
@@ -430,14 +462,12 @@ void fsm_run() {
         uint32_t resp = ipc_cmd_simple(CMD_CORE1_ENTER_SWD);
 
         if (resp != RESP_CORE1_OK) {
-            lcd_set_state(LCD_ICON_ALERT " FIFO FAULT");
-            lcd_set_error("SYNC ERROR");
-            current_state = ERROR;
+            handle_fsm_error(ERR_F001, LCD_ICON_ALERT " FIFO FAULT", "SYNC ERROR");
             break;
         }
 
         transport_send_event((const uint8_t *)"DBG:SWD_MODE\r\n", 14);
-        current_state = READ_IDCODE;
+        probe_state.fsm = READ_IDCODE;
         break;
 
     case READ_IDCODE:
@@ -451,15 +481,13 @@ void fsm_run() {
         transport_send_event((const uint8_t *)msg, strlen(msg));
         if (idcode != 0x0BC12477) {
             transport_send_event((const uint8_t *)"DBG:IDCODE_FAIL\r\n", 17);
-            lcd_set_state(LCD_ICON_ALERT " SWD FAULT");
-            lcd_set_error(id_str);
-            current_state = ERROR;
+            handle_fsm_error(ERR_S004, LCD_ICON_ALERT " SWD FAULT", id_str);
         } else {
             transport_send_event((const uint8_t *)"DBG:IDCODE_OK\r\n", 15);
             lcd_set_state(LCD_ICON_OK " DPIDR VALID");
             lcd_set_error(id_str);
             lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
-            current_state = DP_POWER_UP;
+            probe_state.fsm = DP_POWER_UP;
         }
         break;
 
@@ -476,16 +504,14 @@ void fsm_run() {
 
         if (st != SWD_OK) {
             transport_send_event((const uint8_t *)"DBG:DP_PWR_FAIL\r\n", 17);
-            lcd_set_state(LCD_ICON_ALERT " DAP PWR ERR");
-            lcd_set_error("CTRL/STAT FAIL");
-            current_state = ERROR;
+            handle_fsm_error(ERR_S102, LCD_ICON_ALERT " DAP PWR ERR", "CTRL/STAT FAIL");
         } else {
             transport_send_event((const uint8_t *)"DBG:DP_PWR_OK\r\n", 15);
             snprintf(id_str, sizeof(id_str), "STAT: 0x%08X", (unsigned int)ctrl_stat);
             lcd_set_state(LCD_ICON_BOLT " DAP POWER ON");
             lcd_set_error(id_str);
             lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
-            current_state = MEM_PROBE;
+            probe_state.fsm = MEM_PROBE;
         }
         break;
     }
@@ -503,9 +529,7 @@ void fsm_run() {
 
         if (st_idr != SWD_OK) {
             transport_send_event((const uint8_t *)"DBG:MEM_FAIL\r\n", 14);
-            lcd_set_state(LCD_ICON_ALERT " MEM-AP ERR");
-            lcd_set_error("IDR/CSW FAIL");
-            current_state = ERROR;
+            handle_fsm_error(ERR_S103, LCD_ICON_ALERT " MEM-AP ERR", "IDR/CSW FAIL");
             break;
         }
 
@@ -533,16 +557,14 @@ void fsm_run() {
 
         if (st_cpu != SWD_OK || st_rom != SWD_OK || st_chip_rst != SWD_OK) {
             transport_send_event((const uint8_t *)"DBG:MEM_FAIL\r\n", 14);
-            lcd_set_state(LCD_ICON_ALERT " AHB READ ERR");
-            lcd_set_error("MEM ACCESS ERR");
-            current_state = ERROR;
+            handle_fsm_error(ERR_M002, LCD_ICON_ALERT " AHB READ ERR", "MEM ACCESS ERR");
         } else {
             transport_send_event((const uint8_t *)"DBG:MEM_OK\r\n", 12);
             snprintf(id_str, sizeof(id_str), "CPU: 0x%08X", (unsigned int)cpuid);
             lcd_set_state(LCD_ICON_CHIP " AHB-AP READY");
             lcd_set_error(id_str);
             lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
-            current_state = HALT_CORE;
+            probe_state.fsm = HALT_CORE;
         }
         break;
     }
@@ -563,9 +585,7 @@ void fsm_run() {
 
         if (st_dl1 != SWD_OK || dlpidr_c1 != 0x10000001U) {
             transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
-            lcd_set_state(LCD_ICON_ALERT " C1 DLPIDR ERR");
-            lcd_set_error("WRONG INSTANCE");
-            current_state = ERROR;
+            handle_fsm_error(ERR_T003, LCD_ICON_ALERT " C1 DLPIDR ERR", "WRONG INSTANCE");
             break;
         }
         swd_status_t st_h1 = (st_sel1 == SWD_OK) ? halt_selected_core(&dhcsr_c1) : st_sel1;
@@ -576,9 +596,7 @@ void fsm_run() {
 
         if (st_sel1 != SWD_OK || st_h1 != SWD_OK || (dhcsr_c1 & DHCSR_S_HALT) == 0) {
             transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
-            lcd_set_state(LCD_ICON_ALERT " C1 HALT ERR");
-            lcd_set_error("CORE1 S_HALT=0");
-            current_state = ERROR;
+            handle_fsm_error(ERR_T003, LCD_ICON_ALERT " C1 HALT ERR", "CORE1 S_HALT=0");
             break;
         }
 
@@ -595,9 +613,7 @@ void fsm_run() {
 
         if (st_dl0 != SWD_OK || dlpidr_c0 != 0x00000001U) {
             transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
-            lcd_set_state(LCD_ICON_ALERT " C0 DLPIDR ERR");
-            lcd_set_error("WRONG INSTANCE");
-            current_state = ERROR;
+            handle_fsm_error(ERR_T003, LCD_ICON_ALERT " C0 DLPIDR ERR", "WRONG INSTANCE");
             break;
         }
 
@@ -609,17 +625,17 @@ void fsm_run() {
 
         if (st_sel0 != SWD_OK || st_h0 != SWD_OK || (dhcsr_c0 & DHCSR_S_HALT) == 0) {
             transport_send_event((const uint8_t *)"DBG:HALT_FAIL\r\n", 15);
-            lcd_set_state(LCD_ICON_ALERT " C0 HALT ERR");
-            lcd_set_error("CORE0 S_HALT=0");
-            current_state = ERROR;
+            handle_fsm_error(ERR_T003, LCD_ICON_ALERT " C0 HALT ERR", "CORE0 S_HALT=0");
             break;
         }
 
+        probe_state.core1_halted = true;
+        probe_state.core0_halted = true;
         transport_send_event((const uint8_t *)"DBG:HALT_OK\r\n", 13);
         lcd_set_state(LCD_ICON_LOCK " DUAL HALT OK");
         lcd_set_error("C0+C1 S_HALT=1");
         lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
-        current_state = XIP_PROBE;
+        probe_state.fsm = XIP_PROBE;
         break;
     }
 
@@ -637,9 +653,7 @@ void fsm_run() {
 
         if (st_xip != SWD_OK || (ssienr & 1U) == 0U) {
             transport_send_event((const uint8_t *)"DBG:XIP_FAIL\r\n", 14);
-            lcd_set_state(LCD_ICON_ALERT " XIP SSI ERR");
-            lcd_set_error("SSIENR = 0");
-            current_state = ERROR;
+            handle_fsm_error(ERR_Q001, LCD_ICON_ALERT " XIP SSI ERR", "SSIENR = 0");
             break;
         }
 
@@ -668,9 +682,7 @@ void fsm_run() {
 
         if (st_b0 != SWD_OK || st_bc != SWD_OK || st_sp != SWD_OK || st_rs != SWD_OK) {
             transport_send_event((const uint8_t *)"DBG:XIP_FAIL\r\n", 14);
-            lcd_set_state(LCD_ICON_ALERT " FLASH ERR");
-            lcd_set_error("SWD READ ERR");
-            current_state = ERROR;
+            handle_fsm_error(ERR_Q002, LCD_ICON_ALERT " FLASH ERR", "SWD READ ERR");
             break;
         }
 
@@ -681,8 +693,19 @@ void fsm_run() {
         }
 
         transport_send_event((const uint8_t *)"DBG:XIP_OK\r\n", 12);
+        probe_state.xip_ready = true;
+        probe_state_refresh_lock(&probe_state);
+
+        snprintf(msg, sizeof(msg), "DBG:SAFE_READ locked=%u lut=%s\r\n",
+                 probe_state.safe_read_locked ? 1U : 0U, ERROR_POLICY_LUT_VERSION);
+        transport_send_event((const uint8_t *)msg, strlen(msg));
+
         absolute_time_t blk_t0 = get_absolute_time();
-        swd_status_t st_blk = ipc_read_block(0U, RP2040_FLASH_NOCACHE_BASE, DOLOS_BLOCK_WORDS);
+        swd_status_t st_blk = SWD_PROTO_ERR;
+        if (!safe_ipc_read_block(&probe_state, 0U, RP2040_FLASH_NOCACHE_BASE, DOLOS_BLOCK_WORDS,
+                                 &st_blk)) {
+            break;
+        }
         int64_t blk_us = absolute_time_diff_us(blk_t0, get_absolute_time());
 
         bool match_ok = (st_blk == SWD_OK) && (dolos_dump_buf[0][0] == boot2_w0) &&
@@ -695,9 +718,7 @@ void fsm_run() {
 
         if (!match_ok) {
             transport_send_event((const uint8_t *)"DBG:BLK1K_FAIL\r\n", 16);
-            lcd_set_state(LCD_ICON_ALERT " BLK 1KB ERR");
-            lcd_set_error("MISMATCH/FAULT");
-            current_state = ERROR;
+            handle_fsm_error(ERR_M002, LCD_ICON_ALERT " BLK 1KB ERR", "MISMATCH/FAULT");
             break;
         }
 
@@ -706,36 +727,50 @@ void fsm_run() {
         lcd_set_state(LCD_ICON_LOCK " TARGET HALTED");
         lcd_set_error("SESSION COMPLETE");
         lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
-        current_state = IDLE;
+        probe_state_reset_session(&probe_state);
+        probe_state.fsm = IDLE;
         break;
     }
 
-    case ERROR:
-        printf("Estado: ERROR\n");
+    case ABORT:
+        probe_state_reset_session(&probe_state);
+        lcd_hold_ms(DOLOS_LCD_ERROR_HOLD_MS);
+        probe_state.fsm = IDLE;
+        break;
 
-        lcd_set_state(LCD_ICON_ALERT "    ERROR    " LCD_ICON_ALERT);
-        lcd_set_error("BUS UNRESPONSIVE");
+    case ERROR: {
+        if (is_lcd_ready) {
+            lcd_set_state(last_err_title);
+            lcd_set_error(last_err_detail);
+        }
         lcd_hold_ms(3000);
 
         bool tela_acesa = true;
         while (1) {
             tela_acesa = !tela_acesa;
 
-            if (tela_acesa) {
-                lcd_set_state(LCD_ICON_ALERT " SYSTEM HALT " LCD_ICON_ALERT);
-                lcd_set_error("BUS UNRESPONSIVE");
-            } else {
-                lcd_set_state("");
+            if (is_lcd_ready) {
+                if (tela_acesa) {
+                    lcd_set_state(last_err_title);
+                    lcd_set_error(last_err_detail);
+                } else {
+                    lcd_set_state("");
+                }
             }
 
             lcd_hold_ms(500);
         }
+    }
 
     case WATCHDOG_RESET:
         lcd_set_state(LCD_ICON_ALERT " WATCHDOG RST");
         lcd_set_error("RECOVERING...");
         transport_set_watchdog_flag();
-        current_state = PLATFORM_INIT;
+        probe_state.fsm = PLATFORM_INIT;
+        break;
+
+    default:
+        handle_fsm_error(ERR_F002, LCD_ICON_ALERT " FSM FAULT", "INVALID STATE");
         break;
     }
 }

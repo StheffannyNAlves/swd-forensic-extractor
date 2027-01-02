@@ -142,6 +142,25 @@ def decode_line(line, summary):
         b2, msp_ok, rst_ok = int(m.group(1)), int(m.group(2)), int(m.group(3))
         summary["Flash Warn"] = f"boot2={b2} msp={msp_ok} rst={rst_ok}"
         return badge("WARN", YELLOW), f"Cabecalho fora do padrao (boot2={b2} msp={msp_ok} rst={rst_ok}), seguindo dump"
+    m = re.match(r"DBG:SAFE_READ locked=(\d+) lut=([0-9A-Za-z._-]+)", line)
+    if m:
+        locked, lut = int(m.group(1)), m.group(2)
+        summary["Safe-Read"] = f"locked={locked} (LUT v{lut})"
+        tag = badge("LOCK", GREEN) if locked == 1 else badge("ERR", RED)
+        return tag, f"Safe-Read locked={locked} {DIM}(LUT v{lut}){RESET}"
+
+    if line == "DBG:TARGET_UNCONTAINED":
+        summary["Containment"] = "TARGET UNCONTAINED"
+        return badge("WARN", RED), f"{RED}TARGET UNCONTAINED (RUN mantido em Hi-Z){RESET}"
+
+    m = re.match(r"DBG:ERR code=([A-Za-z0-9]+) sev=([A-Z]+) act=([A-Z]+) lut=([0-9A-Za-z._-]+)", line)
+    if m:
+        code, sev_str, act_str, lut = m.group(1), m.group(2), m.group(3), m.group(4)
+        summary["Error"] = f"{code} ({act_str}, LUT v{lut})"
+        color = YELLOW if act_str in ("RETRY", "WARN") else RED
+        tag = badge("WARN", YELLOW) if act_str in ("RETRY", "WARN") else badge("ERR", RED)
+        return tag, f"Policy {BOLD}{color}{code}{RESET} sev={sev_str} act={act_str} {DIM}(LUT v{lut}){RESET}"
+
     m = re.match(r"DBG:BLK1K st=(\d+) us=(\d+) match=(\d+)", line)
     if m:
         st, us, match = int(m.group(1)), int(m.group(2)), int(m.group(3))
@@ -209,7 +228,7 @@ def main():
 
     summary = {}
     ok = False
-    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:XIP_FAIL", "DBG:BLK1K_FAIL", "DBG:RESCUE_FAIL")
+    err_term_re = re.compile(r"^DBG:ERR code=[A-Za-z0-9]+ sev=[A-Z]+ act=([A-Z]+) lut=[0-9A-Za-z._-]+$")
 
     try:
         while True:
@@ -228,10 +247,13 @@ def main():
             else:
                 tag, formatted = decode_line(line, summary)
                 print(f"  {DIM}+{dt_ms:07.1f} ms{RESET}  {tag}  {formatted}")
-            if "DBG:SESSION_OK" in line:
+            if line == "DBG:SESSION_OK":
                 ok = True
                 break
-            if any(err in line for err in fail_tokens):
+            m_err = err_term_re.match(line)
+            if m_err and m_err.group(1) in ("ABORT", "FATAL"):
+                break
+            if line == "F003":
                 break
     except KeyboardInterrupt:
         print(f"\n{badge('STOP', YELLOW)} Sessao interrompida pelo usuario.")

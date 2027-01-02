@@ -24,6 +24,7 @@ set(FIRMWARE_SOURCES
     src/swd/swd_proto.c
     src/swd/swd_phy.S
     src/app/app.c
+    src/app/error_policy.c
     src/display/lcd.c
     src/core1/core1_tasks.c
     src/core0/core0_tasks.c

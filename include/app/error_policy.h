@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DOLOS_LUT_VERSION "1.0.0"
+#define ERROR_POLICY_LUT_VERSION "1.0.0"
 
 typedef enum {
     ERR_S002 = 0x1002,
@@ -43,7 +43,7 @@ typedef enum {
 } error_action_t;
 
 typedef struct {
-    void (*release_run)(void);
+    void (*contain_target)(void);
     void (*on_error_log)(const char *code_str, error_severity_t severity, error_action_t action);
 } error_hooks_t;
 
@@ -69,5 +69,7 @@ typedef struct {
 error_decision_t error_policy(uint16_t code, const error_hooks_t *hooks);
 size_t error_policy_table_size(void);
 const error_entry_t *error_policy_table_entry(size_t index);
+const char *error_severity_str(error_severity_t severity);
+const char *error_action_str(error_action_t action);
 
 #endif
