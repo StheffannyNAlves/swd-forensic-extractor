@@ -692,14 +692,14 @@ void fsm_run() {
         transport_send_event((const uint8_t *)msg, strlen(msg));
 
         if (!match_ok) {
-            transport_send_event((const uint8_t *)"DBG:BLK_FAIL\r\n", 14);
+            transport_send_event((const uint8_t *)"DBG:BLK1K_FAIL\r\n", 16);
             lcd_set_state(LCD_ICON_ALERT " BLK 1KB ERR");
             lcd_set_error("MISMATCH/FAULT");
             current_state = ERROR;
             break;
         }
 
-        transport_send_event((const uint8_t *)"DBG:BLK_OK\r\n", 12);
+        transport_send_event((const uint8_t *)"DBG:BLK1K_OK\r\n", 14);
         snprintf(id_str, sizeof(id_str), "SP: 0x%08X", (unsigned int)app_msp);
         lcd_set_state(LCD_ICON_OK " FLASH READY");
         lcd_set_error(id_str);
