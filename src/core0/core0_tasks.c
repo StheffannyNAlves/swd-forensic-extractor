@@ -669,13 +669,18 @@ void fsm_run() {
         bool rst_ok = (app_rst >= RP2040_FLASH_VTOR_MSP && app_rst < RP2040_FLASH_END &&
                        (app_rst & 1U) == 1U);
 
-        if (st_b0 != SWD_OK || st_bc != SWD_OK || st_sp != SWD_OK || st_rs != SWD_OK || !boot2_ok ||
-            !msp_ok || !rst_ok) {
+        if (st_b0 != SWD_OK || st_bc != SWD_OK || st_sp != SWD_OK || st_rs != SWD_OK) {
             transport_send_event((const uint8_t *)"DBG:XIP_FAIL\r\n", 14);
             lcd_set_state(LCD_ICON_ALERT " FLASH ERR");
-            lcd_set_error("INVALID VTOR");
+            lcd_set_error("SWD READ ERR");
             current_state = ERROR;
             break;
+        }
+
+        if (!boot2_ok || !msp_ok || !rst_ok) {
+            snprintf(msg, sizeof(msg), "DBG:FLASH_WARN boot2=%u msp=%u rst=%u\r\n",
+                     boot2_ok ? 1U : 0U, msp_ok ? 1U : 0U, rst_ok ? 1U : 0U);
+            transport_send_event((const uint8_t *)msg, strlen(msg));
         }
 
         transport_send_event((const uint8_t *)"DBG:XIP_OK\r\n", 12);

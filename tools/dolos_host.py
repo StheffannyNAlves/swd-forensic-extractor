@@ -133,9 +133,15 @@ def decode_line(line, summary):
         summary["App MSP"] = msp
         summary["Reset_Hdl"] = rst
         ok_v = (0x20000000 <= msp_i <= 0x20042000) and (0x10000100 <= rst_i < 0x10200000) and (rst_i & 1)
-        tag = badge("FLSH", GREEN) if ok_v else badge("ERR", RED)
-        return tag, f"VTOR[0x13000100] MSP={BOLD}{GREEN}{msp}{RESET} Reset={BOLD}{GREEN}{rst}{RESET} {DIM}(Thumb){RESET}"
+        tag = badge("FLSH", GREEN) if ok_v else badge("WARN", YELLOW)
+        color = GREEN if ok_v else YELLOW
+        return tag, f"VTOR[0x13000100] MSP={BOLD}{color}{msp}{RESET} Reset={BOLD}{color}{rst}{RESET} {DIM}(Thumb){RESET}"
 
+    m = re.match(r"DBG:FLASH_WARN boot2=(\d+) msp=(\d+) rst=(\d+)", line)
+    if m:
+        b2, msp_ok, rst_ok = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        summary["Flash Warn"] = f"boot2={b2} msp={msp_ok} rst={rst_ok}"
+        return badge("WARN", YELLOW), f"Cabecalho fora do padrao (boot2={b2} msp={msp_ok} rst={rst_ok}), seguindo dump"
     m = re.match(r"DBG:BLK1K st=(\d+) us=(\d+) match=(\d+)", line)
     if m:
         st, us, match = int(m.group(1)), int(m.group(2)), int(m.group(3))
