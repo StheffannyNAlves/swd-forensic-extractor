@@ -1,6 +1,5 @@
 #include "transport/usb_transport.h"
 #include "pico/time.h"
-#include "target/target_ctrl.h"
 #include "tusb.h"
 
 void transport_usb_init(void) { tusb_init(); }
@@ -46,14 +45,8 @@ transport_command_t transport_process_command(void) {
                     return CMD_START_SESSION;
 
                 case CMD_HOLD:
-                    target_reset_low();
-                    tud_cdc_write_str("C000\r\n");
-                    tud_cdc_write_flush();
-                    return CMD_NONE;
-
                 case CMD_RELEASE:
-                    target_reset_high();
-                    tud_cdc_write_str("C000\r\n");
+                    tud_cdc_write_str("C003\r\n");
                     tud_cdc_write_flush();
                     return CMD_NONE;
 

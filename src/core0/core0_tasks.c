@@ -41,7 +41,6 @@ typedef enum {
     MEM_PROBE,
     HALT_CORE,
     XIP_PROBE,
-    RESUME_CORE,
     IDLE,
     ERROR,
     WATCHDOG_RESET
@@ -49,6 +48,13 @@ typedef enum {
 
 fsm_state current_state = BOOT;
 bool is_lcd_ready = false;
+static bool target_contained = false;
+
+static void contain_target_on_error(void) {
+    if (!target_contained) {
+        target_reset_low();
+    }
+}
 
 static uint32_t ipc_cmd_simple(uint32_t cmd) {
     multicore_fifo_push_blocking(cmd);
@@ -112,17 +118,6 @@ static swd_status_t halt_selected_core(uint32_t *out_dhcsr) {
     return ipc_mem_read32(CORTEX_REG_DHCSR, out_dhcsr);
 }
 
-static swd_status_t resume_selected_core(uint32_t *out_dhcsr) {
-    swd_status_t st = ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY | DHCSR_C_DEBUGEN);
-    if (st != SWD_OK) {
-        return st;
-    }
-    st = ipc_mem_write32(CORTEX_REG_DHCSR, DHCSR_DBGKEY);
-    if (st != SWD_OK) {
-        return st;
-    }
-    return ipc_mem_read32(CORTEX_REG_DHCSR, out_dhcsr);
-}
 static swd_status_t ssi_xfer_bytes(uint8_t byte_val, int count) {
     for (int i = 0; i < count; i++) {
         swd_status_t st = ipc_mem_write32(RP2040_XIP_SSI_DR0, (uint32_t)byte_val);
@@ -387,7 +382,6 @@ void fsm_run() {
         }
 
         timeout = nil_time;
-        target_reset_high();
         current_state = IDLE;
         break;
 
@@ -396,6 +390,7 @@ void fsm_run() {
         lcd_set_error("AWAITING HOST...");
         transport_command_t cmd = transport_process_command();
         if (cmd == CMD_START_SESSION) {
+            target_contained = false;
             current_state = RESCUE_RESET;
         }
         break;
@@ -412,11 +407,13 @@ void fsm_run() {
         transport_send_event((const uint8_t *)msg, strlen(msg));
 
         if (st != SWD_OK) {
+            contain_target_on_error();
             transport_send_event((const uint8_t *)"DBG:RESCUE_FAIL\r\n", 17);
             lcd_set_state(LCD_ICON_ALERT " RESCUE ERR");
-            lcd_set_error("DP RESET FAIL");
+            lcd_set_error("RUN HELD LOW");
             current_state = ERROR;
         } else {
+            target_contained = true;
             transport_send_event((const uint8_t *)"DBG:RESCUE_OK\r\n", 15);
             busy_wait_us(1000);
             current_state = ENTER_SWD;
@@ -705,42 +702,8 @@ void fsm_run() {
         }
 
         transport_send_event((const uint8_t *)"DBG:BLK1K_OK\r\n", 14);
-        snprintf(id_str, sizeof(id_str), "SP: 0x%08X", (unsigned int)app_msp);
-        lcd_set_state(LCD_ICON_OK " FLASH READY");
-        lcd_set_error(id_str);
-        lcd_hold_ms(IDCODE_DISPLAY_HOLD_MS);
-        current_state = RESUME_CORE;
-        break;
-    }
-
-    case RESUME_CORE: {
-        uint32_t dhcsr_r1 = 0;
-        swd_status_t st_rs1 = ipc_select_target(CORE1_INSTANCE_ID, NULL);
-        swd_status_t st_r1 = (st_rs1 == SWD_OK) ? resume_selected_core(&dhcsr_r1) : st_rs1;
-
-        snprintf(msg, sizeof(msg), "DBG:RESUME_C1 st=%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_rs1,
-                 (unsigned int)st_r1, (unsigned int)dhcsr_r1);
-        transport_send_event((const uint8_t *)msg, strlen(msg));
-
-        uint32_t dhcsr_r0 = 0;
-        swd_status_t st_rs0 = ipc_select_target(CORE0_INSTANCE_ID, NULL);
-        swd_status_t st_r0 = (st_rs0 == SWD_OK) ? resume_selected_core(&dhcsr_r0) : st_rs0;
-
-        snprintf(msg, sizeof(msg), "DBG:RESUME_C0 st=%u/%u DHCSR=0x%08X\r\n", (unsigned int)st_rs0,
-                 (unsigned int)st_r0, (unsigned int)dhcsr_r0);
-        transport_send_event((const uint8_t *)msg, strlen(msg));
-
-        if (st_rs1 != SWD_OK || st_r1 != SWD_OK || (dhcsr_r1 & DHCSR_S_HALT) != 0 ||
-            st_rs0 != SWD_OK || st_r0 != SWD_OK || (dhcsr_r0 & DHCSR_S_HALT) != 0) {
-            transport_send_event((const uint8_t *)"DBG:RESUME_FAIL\r\n", 17);
-            lcd_set_state(LCD_ICON_ALERT " RESUME ERR");
-            lcd_set_error("STILL HALTED");
-            current_state = ERROR;
-            break;
-        }
-
-        transport_send_event((const uint8_t *)"DBG:RESUME_OK\r\n", 15);
-        lcd_set_state(LCD_ICON_OK " DUAL RESUMED");
+        transport_send_event((const uint8_t *)"DBG:SESSION_OK\r\n", 16);
+        lcd_set_state(LCD_ICON_LOCK " TARGET HALTED");
         lcd_set_error("SESSION COMPLETE");
         lcd_hold_ms(DOLOS_LCD_DEMO_HOLD_MS);
         current_state = IDLE;

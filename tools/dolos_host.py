@@ -209,7 +209,7 @@ def main():
 
     summary = {}
     ok = False
-    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:RESUME_FAIL", "DBG:XIP_FAIL", "DBG:BLK1K_FAIL", "DBG:RESCUE_FAIL")
+    fail_tokens = ("DBG:IDCODE_FAIL", "DBG:DP_PWR_FAIL", "DBG:MEM_FAIL", "DBG:HALT_FAIL", "DBG:XIP_FAIL", "DBG:BLK1K_FAIL", "DBG:RESCUE_FAIL")
 
     try:
         while True:
@@ -228,7 +228,7 @@ def main():
             else:
                 tag, formatted = decode_line(line, summary)
                 print(f"  {DIM}+{dt_ms:07.1f} ms{RESET}  {tag}  {formatted}")
-            if "DBG:RESUME_OK" in line:
+            if "DBG:SESSION_OK" in line:
                 ok = True
                 break
             if any(err in line for err in fail_tokens):
